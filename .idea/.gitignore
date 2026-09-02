@@ -1,0 +1,7 @@
+# Machine-specific: interpreters, window layout, local run configs.
+/workspace.xml
+/tasks.xml
+/usage.statistics.xml
+/shelf/
+/dataSources.local.xml
+/httpRequests/

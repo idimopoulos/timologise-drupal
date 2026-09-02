@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="DrupalConfiguration">
+    <option name="enabled" value="true" />
+    <!-- The site built by `ddev poser`, not the module itself. -->
+    <option name="drupalPath" value="$PROJECT_DIR$/web" />
+    <option name="version" value="11" />
+  </component>
+</project>
