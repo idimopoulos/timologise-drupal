@@ -1,4 +1,15 @@
-.ddev/.timologise-token
-web/
-vendor/
-.ddev/.env*
+# Everything Drupal's scaffold and composer put here. The module is the
+# repository; the site around it is built by `ddev poser`.
+/web/
+/vendor/
+/recipes/
+/.editorconfig
+/.gitattributes
+/composer.lock
+
+# The provisioned instance's API token, minted fresh by
+# `ddev timologise-provision` and never worth committing.
+/.ddev/.timologise-token
+/.ddev/.env*
+
+.phpunit.result.cache
