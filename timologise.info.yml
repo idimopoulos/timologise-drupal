@@ -1,0 +1,8 @@
+name: Timologise
+type: module
+description: 'Issues Greek myDATA invoices for Commerce orders through timologise.online.'
+package: Commerce
+core_version_requirement: ^10.3 || ^11
+dependencies:
+  - commerce:commerce_order
+configure: timologise.settings

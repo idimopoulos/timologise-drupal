@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\timologise\Functional;
+
+use Drupal\timologise\Exception\TimologiseException;
+use Drupal\Tests\BrowserTestBase;
+
+/**
+ * Exercises the client against a real timologise.online instance.
+ *
+ * Deliberately not a mock. The thing worth proving is that the two-stage issue
+ * flow, the token auth and the error codes behave as documented — and a mock
+ * proves only that we agree with ourselves. `ddev timologise-provision` raises
+ * the instance and mints the token this reads.
+ *
+ * @group timologise
+ */
+class TimologiseClientTest extends BrowserTestBase {
+
+  protected $defaultTheme = 'stark';
+
+  protected static $modules = ['timologise'];
+
+  protected function setUp(): void {
+    parent::setUp();
+
+    $token = $this->apiToken();
+
+    if ($token === NULL) {
+      $this->markTestSkipped('No timologise instance provisioned. Run: ddev timologise-provision');
+    }
+
+    // Drupal installs its test site with a default timezone of its own, and
+    // PHP's date() follows it. An invoice dated by a site running behind
+    // Athens is refused as future-dated by an API that is not, so the site is
+    // put in the timezone the books are actually kept in.
+    $this->config('system.date')->set('timezone.default', 'Europe/Athens')->save();
+    date_default_timezone_set('Europe/Athens');
+
+    $this->config('timologise.settings')
+      ->set('base_url', getenv('TIMOLOGISE_BASE_URL') ?: 'http://timologise-api:8000')
+      ->set('token', $token)
+      ->save();
+  }
+
+  /**
+   * The token the provisioning command left behind.
+   */
+  protected function apiToken(): ?string {
+    $fromEnv = getenv('TIMOLOGISE_TOKEN');
+
+    if (is_string($fromEnv) && $fromEnv !== '') {
+      return $fromEnv;
+    }
+
+    // The repository root, two levels above web/modules/custom/timologise.
+    $file = dirname(DRUPAL_ROOT) . '/.ddev/.timologise-token';
+
+    return is_readable($file) ? trim((string) file_get_contents($file)) : NULL;
+  }
+
+  protected function client(): object {
+    return $this->container->get('timologise.client');
+  }
+
+  public function testItReachesTheConfiguredInstance(): void {
+    $this->assertTrue($this->client()->ping(), 'The configured token should reach the instance.');
+  }
+
+  public function testABadTokenIsRejected(): void {
+    $this->config('timologise.settings')->set('token', '1|definitely-not-a-token')->save();
+
+    $this->assertFalse($this->client()->ping());
+  }
+
+  public function testAnUnconfiguredSiteSaysSoRatherThanFailingObscurely(): void {
+    $this->config('timologise.settings')->set('token', '')->save();
+
+    $this->expectException(TimologiseException::class);
+    $this->expectExceptionMessage('not configured');
+
+    $this->client()->createDraft([]);
+  }
+
+  /**
+   * A customer known by ΑΦΜ is answered with, not duplicated.
+   */
+  public function testUpsertingTheSameCustomerTwiceYieldsOneRecord(): void {
+    $customer = [
+      'name' => 'Πελάτης Δοκιμής',
+      'vat_number' => '090000045',
+      'country' => 'GR',
+    ];
+
+    $first = $this->client()->upsertCustomer($customer);
+    $second = $this->client()->upsertCustomer($customer);
+
+    $this->assertSame($first['data']['id'], $second['data']['id']);
+  }
+
+  /**
+   * A draft takes no number, so a shop that retries has lost nothing.
+   */
+  public function testADraftCostsNothing(): void {
+    $draft = $this->createDraft();
+
+    $this->assertSame('draft', $draft['data']['state']);
+    $this->assertNull($draft['data']['number']);
+    $this->assertNull($draft['data']['mark']);
+  }
+
+  /**
+   * The reason the flow is two calls.
+   *
+   * Issuing the same draft twice must answer with the same document rather than
+   * spending a second number — a number that could never be recovered.
+   */
+  public function testIssuingTwiceReturnsTheSameDocument(): void {
+    $draft = $this->createDraft();
+    $id = $draft['data']['id'];
+
+    try {
+      $first = $this->client()->issue($id);
+    }
+    catch (TimologiseException $e) {
+      // The bundled instance holds no AADE credentials, so the document is
+      // refused before a number is taken rather than after. That is the
+      // contract worth asserting here: an unissuable draft is still a draft,
+      // still correctable, and has spent nothing.
+      $this->assertSame('not_issuable', $e->getErrorCode());
+      $this->assertSame(422, $e->getStatus());
+      $this->assertFalse($e->isRetryable(), 'A document AADE would refuse is not fixed by retrying.');
+
+      $unchanged = $this->client()->getInvoice($id);
+      $this->assertSame('draft', $unchanged['data']['state']);
+      $this->assertNull($unchanged['data']['number']);
+
+      return;
+    }
+
+    $second = $this->client()->issue($id);
+
+    $this->assertSame($first['data']['mark'], $second['data']['mark']);
+    $this->assertSame($first['data']['number'], $second['data']['number']);
+  }
+
+  /**
+   * @return array<string, mixed>
+   */
+  protected function createDraft(): array {
+    $series = getenv('TIMOLOGISE_SERIES_ID');
+
+    return $this->client()->createDraft([
+      'series_id' => $series !== FALSE && $series !== '' ? (int) $series : 1,
+      'issue_date' => date('Y-m-d'),
+      'lines' => [
+        [
+          'description' => 'Υπηρεσίες',
+          'quantity' => '1',
+          'measurement_unit' => 1,
+          'unit_price' => '100',
+          'vat_category' => 1,
+          'income_classification_type' => 'E3_561_001',
+          'income_classification_category' => 'category1_1',
+        ],
+      ],
+    ]);
+  }
+
+}

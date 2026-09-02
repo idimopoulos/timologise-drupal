@@ -1,0 +1,13 @@
+timologise.settings:
+  type: config_object
+  label: 'Timologise settings'
+  mapping:
+    base_url:
+      type: uri
+      label: 'The timologise.online instance to issue through'
+    token:
+      type: string
+      label: 'API token'
+    timeout:
+      type: integer
+      label: 'Request timeout in seconds'

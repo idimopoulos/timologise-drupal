@@ -1,0 +1,11 @@
+services:
+  logger.channel.timologise:
+    parent: logger.channel_base
+    arguments: ['timologise']
+
+  timologise.client:
+    class: Drupal\timologise\Client\TimologiseClient
+    arguments:
+      - '@http_client'
+      - '@config.factory'
+      - '@logger.channel.timologise'

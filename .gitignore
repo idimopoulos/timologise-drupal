@@ -1,0 +1,4 @@
+.ddev/.timologise-token
+web/
+vendor/
+.ddev/.env*
