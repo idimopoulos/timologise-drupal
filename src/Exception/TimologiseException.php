@@ -22,10 +22,16 @@ class TimologiseException extends \RuntimeException {
     parent::__construct($message);
   }
 
+  /**
+   * The API error code, which decides the caller's next move.
+   */
   public function getErrorCode(): string {
     return $this->errorCode;
   }
 
+  /**
+   * The HTTP status the refusal came back with.
+   */
   public function getStatus(): int {
     return $this->status;
   }

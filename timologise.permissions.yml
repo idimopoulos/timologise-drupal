@@ -1,0 +1,4 @@
+administer timologise:
+  title: 'Administer Timologise'
+  description: 'Configure which businesses issue for which stores, including the key holding each API token.'
+  restrict access: true

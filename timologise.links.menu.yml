@@ -1,0 +1,5 @@
+entity.timologise_instance.collection:
+  title: 'Timologise'
+  description: 'Which business issues myDATA documents for which store.'
+  route_name: entity.timologise_instance.collection
+  parent: commerce.configuration

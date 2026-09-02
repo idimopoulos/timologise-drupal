@@ -3,9 +3,16 @@ services:
     parent: logger.channel_base
     arguments: ['timologise']
 
-  timologise.client:
-    class: Drupal\timologise\Client\TimologiseClient
+  # Not a client: a site with two ΑΦΜ has two tokens, and one shared client
+  # could only ever speak for one of them.
+  timologise.client_factory:
+    class: Drupal\timologise\Service\ClientFactory
     arguments:
       - '@http_client'
-      - '@config.factory'
+      - '@key.repository'
       - '@logger.channel.timologise'
+
+  timologise.instances:
+    class: Drupal\timologise\Service\InstanceRepository
+    arguments:
+      - '@entity_type.manager'

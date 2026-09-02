@@ -1,0 +1,5 @@
+entity.timologise_instance.add_form:
+  route_name: entity.timologise_instance.add_form
+  title: 'Add business'
+  appears_on:
+    - entity.timologise_instance.collection

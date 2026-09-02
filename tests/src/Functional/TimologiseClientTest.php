@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\timologise\Functional;
 
+use Drupal\timologise\Client\TimologiseClient;
 use Drupal\timologise\Exception\TimologiseException;
 use Drupal\Tests\BrowserTestBase;
 
@@ -21,8 +22,11 @@ class TimologiseClientTest extends BrowserTestBase {
 
   protected $defaultTheme = 'stark';
 
-  protected static $modules = ['timologise'];
+  protected static $modules = ['key', 'commerce', 'commerce_store', 'commerce_order', 'timologise'];
 
+  /**
+   * {@inheritdoc}
+   */
   protected function setUp(): void {
     parent::setUp();
 
@@ -39,10 +43,23 @@ class TimologiseClientTest extends BrowserTestBase {
     $this->config('system.date')->set('timezone.default', 'Europe/Athens')->save();
     date_default_timezone_set('Europe/Athens');
 
-    $this->config('timologise.settings')
-      ->set('base_url', getenv('TIMOLOGISE_BASE_URL') ?: 'http://timologise-api:8000')
-      ->set('token', $token)
-      ->save();
+    $this->token = $token;
+  }
+
+  protected string $token = '';
+
+  protected string $apiBaseUrl = '';
+
+  /**
+   * A client pointed at the provisioned instance.
+   */
+  protected function client(): TimologiseClient {
+    return new TimologiseClient(
+      $this->container->get('http_client'),
+      $this->container->get('logger.channel.timologise'),
+      $this->apiBaseUrl ?: (getenv('TIMOLOGISE_BASE_URL') ?: 'http://timologise-api:8000'),
+      $this->token,
+    );
   }
 
   /**
@@ -61,22 +78,27 @@ class TimologiseClientTest extends BrowserTestBase {
     return is_readable($file) ? trim((string) file_get_contents($file)) : NULL;
   }
 
-  protected function client(): object {
-    return $this->container->get('timologise.client');
-  }
-
+  /**
+   * Describes testItReachesTheConfiguredInstance.
+   */
   public function testItReachesTheConfiguredInstance(): void {
     $this->assertTrue($this->client()->ping(), 'The configured token should reach the instance.');
   }
 
-  public function testABadTokenIsRejected(): void {
-    $this->config('timologise.settings')->set('token', '1|definitely-not-a-token')->save();
+  /**
+   * Describes testBadTokenIsRejected.
+   */
+  public function testBadTokenIsRejected(): void {
+    $this->token = '1|definitely-not-a-token';
 
     $this->assertFalse($this->client()->ping());
   }
 
-  public function testAnUnconfiguredSiteSaysSoRatherThanFailingObscurely(): void {
-    $this->config('timologise.settings')->set('token', '')->save();
+  /**
+   * Describes testUnconfiguredSiteSaysSoRatherThanFailingObscurely.
+   */
+  public function testUnconfiguredSiteSaysSoRatherThanFailingObscurely(): void {
+    $this->token = '';
 
     $this->expectException(TimologiseException::class);
     $this->expectExceptionMessage('not configured');
@@ -120,6 +142,9 @@ class TimologiseClientTest extends BrowserTestBase {
     $this->assertContains('1.1', $types, 'A shop needs somewhere to issue a sales invoice.');
   }
 
+  /**
+   * Describes testItCanFindTheSeriesForOneType.
+   */
   public function testItCanFindTheSeriesForOneType(): void {
     $this->assertSame('1.1', $this->client()->seriesForType('1.1')['invoice_type']);
     $this->assertNull($this->client()->seriesForType('8.1'), 'An unmapped type has no series.');
@@ -128,7 +153,7 @@ class TimologiseClientTest extends BrowserTestBase {
   /**
    * A draft takes no number, so a shop that retries has lost nothing.
    */
-  public function testADraftCostsNothing(): void {
+  public function testDraftCostsNothing(): void {
     $draft = $this->createDraft();
 
     $this->assertSame('draft', $draft['data']['state']);

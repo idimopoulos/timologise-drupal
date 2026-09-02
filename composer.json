@@ -5,7 +5,8 @@
     "license": "GPL-2.0-or-later",
     "homepage": "https://timologise.online",
     "require": {
-        "php": ">=8.3"
+        "php": ">=8.3",
+        "drupal/key": "^1.19"
     },
     "require-dev": {
         "drupal/commerce": "^3.0 || ^2.38"

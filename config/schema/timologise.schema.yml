@@ -1,13 +1,64 @@
-timologise.settings:
-  type: config_object
-  label: 'Timologise settings'
+timologise.instance.*:
+  type: config_entity
+  label: 'Timologise business'
   mapping:
+    id:
+      type: machine_name
+      label: 'Machine name'
+    label:
+      type: label
+      label: 'Label'
     base_url:
       type: uri
       label: 'The timologise.online instance to issue through'
-    token:
+    key:
       type: string
-      label: 'API token'
+      label: 'The key holding the API token'
+    stores:
+      type: sequence
+      label: 'Commerce stores issuing through this business'
+      sequence:
+        type: string
+        label: 'Store UUID'
+    # A list, not a map: configuration keys may not contain a dot and every
+    # myDATA document type has one.
+    series:
+      type: sequence
+      label: 'Which series issues which document type'
+      sequence:
+        type: mapping
+        mapping:
+          type:
+            type: string
+            label: 'Document type, e.g. 1.1'
+          series_id:
+            type: integer
+            label: 'Series id on the API'
+    vat_categories:
+      type: sequence
+      label: 'Which Commerce tax rate maps to which myDATA VAT category'
+      sequence:
+        type: mapping
+        mapping:
+          rate:
+            type: string
+            label: 'Commerce tax rate id'
+          vat_category:
+            type: integer
+            label: 'myDATA VAT category'
+    classifications:
+      type: mapping
+      label: 'Fallback income classification'
+      mapping:
+        type:
+          type: string
+          label: 'Classification type'
+        category:
+          type: string
+          label: 'Classification category'
+    issue_on:
+      type: string
+      label: 'The order transition that issues'
     timeout:
       type: integer
       label: 'Request timeout in seconds'

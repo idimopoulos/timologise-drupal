@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\timologise\Client;
 
-use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\timologise\Exception\TimologiseException;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\RequestException;
@@ -22,17 +21,26 @@ use Psr\Log\LoggerInterface;
  *
  * That is why this class never wraps the two calls into one method. A caller
  * that holds a draft id can always retry safely; a caller that does not, cannot.
+ *
+ * Built per business by {@see \Drupal\timologise\Service\ClientFactory}
+ * rather than registered as one shared service: a site with two ΑΦΜ has two
+ * tokens, and a client that read its credentials from global configuration
+ * could only ever speak for one of them.
  */
 class TimologiseClient {
 
   public function __construct(
     protected ClientInterface $httpClient,
-    protected ConfigFactoryInterface $configFactory,
     protected LoggerInterface $logger,
+    protected string $baseUrl,
+    protected string $token,
+    protected int $timeout = 30,
   ) {}
 
   /**
-   * Stage one. Cheap to repeat: no number is taken and nothing reaches AADE.
+   * Stage one: create a draft.
+   *
+   * Cheap to repeat: no number is taken and nothing reaches AADE.
    *
    * @param array<string, mixed> $invoice
    *
@@ -44,7 +52,9 @@ class TimologiseClient {
   }
 
   /**
-   * Stage two. Safe to repeat for the same id.
+   * Stage two: issue a draft.
+   *
+   * Safe to repeat for the same id.
    *
    * A document already transmitted answers with the ΜΑΡΚ it was given, so a
    * retry after a lost response is indistinguishable from the first success —
@@ -154,20 +164,16 @@ class TimologiseClient {
    * @return array<string, mixed>
    */
   protected function request(string $method, string $path, ?array $body = NULL, array $query = []): array {
-    $config = $this->configFactory->get('timologise.settings');
-    $baseUrl = rtrim((string) $config->get('base_url'), '/');
-    $token = (string) $config->get('token');
-
-    if ($baseUrl === '' || $token === '') {
-      throw new TimologiseException('Timologise is not configured: set the base URL and token.', 'not_configured');
+    if ($this->baseUrl === '' || $this->token === '') {
+      throw new TimologiseException('Timologise is not configured: set the instance URL and a key holding the token.', 'not_configured');
     }
 
     $options = [
       'headers' => [
-        'Authorization' => 'Bearer ' . $token,
+        'Authorization' => 'Bearer ' . $this->token,
         'Accept' => 'application/json',
       ],
-      'timeout' => (int) ($config->get('timeout') ?: 30),
+      'timeout' => $this->timeout,
       'http_errors' => FALSE,
     ];
 
@@ -180,7 +186,7 @@ class TimologiseClient {
     }
 
     try {
-      $response = $this->httpClient->request($method, "{$baseUrl}/api/v1/{$path}", $options);
+      $response = $this->httpClient->request($method, "{$this->baseUrl}/api/v1/{$path}", $options);
     }
     catch (RequestException $e) {
       // Never logged with the payload: it carries the customer's name, address
