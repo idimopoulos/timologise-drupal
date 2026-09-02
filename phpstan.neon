@@ -1,16 +1,30 @@
 includes:
-  # This placeholder filename will be replaced with the value of variable $_PHPSTAN_BASELINE_FILENAME
+  # The Drupal and deprecation extensions register themselves through
+  # phpstan/extension-installer; including them by path would resolve relative
+  # to this file, which the contrib workflow symlinks into the site.
   - phpstan-baseline.neon
+
 parameters:
-    level: 0
-    fileExtensions:
-        - php
-        - module
-        - inc
-        - install
-        - theme
-        - profile
-    reportUnmatchedIgnoredErrors: false
-    ignoreErrors:
-        # new static() is a best practice in Drupal, so we cannot fix that.
-        - "#^Unsafe usage of new static#"
+  # Level 6 rather than the contrib default of 0. This module's whole job is
+  # shuttling arrays between two systems, and the mistakes that costs — a
+  # missing key, a string where an int was meant — are exactly what the higher
+  # levels catch. The module is small enough to hold to it from the start.
+  level: 6
+  paths:
+    - src
+    - tests
+  fileExtensions:
+    - php
+    - module
+    - inc
+    - install
+  reportUnmatchedIgnoredErrors: false
+  ignoreErrors:
+    # new static() is how Drupal builds forms and plugins from the container.
+    - "#^Unsafe usage of new static#"
+    # Drupal's coder sniff cannot parse PHPStan generics: it reads
+    # "array<string," as the type and "mixed>" as the description. coder is the
+    # standard a contrib module is held to, so docblocks follow Drupal's
+    # convention and this one level-6 check stands down. The rest of level 6
+    # still applies.
+    - "#no value type specified in iterable type#"

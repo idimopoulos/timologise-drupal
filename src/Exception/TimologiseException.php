@@ -13,6 +13,18 @@ namespace Drupal\timologise\Exception;
  */
 class TimologiseException extends \RuntimeException {
 
+  /**
+   * Constructs the exception.
+   *
+   * @param string $message
+   *   What went wrong, in the API's words where there is one.
+   * @param string $errorCode
+   *   The API error code, which decides the caller's next move.
+   * @param int $status
+   *   The HTTP status the refusal came back with.
+   * @param array $context
+   *   Whatever else the refusal carried, such as the document itself.
+   */
   public function __construct(
     string $message,
     protected string $errorCode = 'unknown',
@@ -37,7 +49,10 @@ class TimologiseException extends \RuntimeException {
   }
 
   /**
-   * @return array<string, mixed>
+   * Whatever else the refusal carried.
+   *
+   * @return array
+   *   The refusal context.
    */
   public function getContext(): array {
     return $this->context;

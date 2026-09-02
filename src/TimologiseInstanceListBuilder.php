@@ -14,6 +14,9 @@ class TimologiseInstanceListBuilder extends ConfigEntityListBuilder {
 
   /**
    * {@inheritdoc}
+   *
+   * @return array
+   *   The table header.
    */
   public function buildHeader(): array {
     return [
@@ -26,6 +29,9 @@ class TimologiseInstanceListBuilder extends ConfigEntityListBuilder {
 
   /**
    * {@inheritdoc}
+   *
+   * @return array
+   *   One table row.
    */
   public function buildRow(EntityInterface $entity): array {
     /** @var \Drupal\timologise\Entity\TimologiseInstance $entity */

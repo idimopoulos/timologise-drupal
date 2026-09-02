@@ -1,15 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ruleset name="drupal-contrib-project">
-  <!-- Change the name and description if you copy this file to your project to make customizations. -->
-  <description>Default PHP CodeSniffer configuration for a Drupal contrib project.</description>
+<ruleset name="timologise">
+  <description>Coding standards for the Timologise module.</description>
 
-  <!-- Include all rules in the Drupal ruleset. -->
+  <!-- Only this module. The site poser builds around it is not ours. -->
+  <file>src</file>
+  <file>tests</file>
+  <file>timologise.info.yml</file>
+  <file>timologise.services.yml</file>
+  <file>timologise.permissions.yml</file>
+  <file>config</file>
+
   <rule ref="Drupal"/>
+  <!-- Catches Drupal-specific mistakes the syntax rules cannot: t() in a
+       constructor, \Drupal:: in a class that could inject, and so on. -->
+  <rule ref="DrupalPractice"/>
 
-  <!-- Include all rules in the DrupalPractice ruleset. Uncomment if required -->
-  <!-- <rule ref="DrupalPractice"/> -->
-
-  <!-- Keep the extensions in alphabetic order like Core. -->
-  <arg name="extensions" value="engine,inc,info,install,module,php,profile,test,theme,yml"/>
-
+  <arg name="extensions" value="php,module,install,inc,yml"/>
+  <arg name="colors"/>
+  <arg value="sp"/>
 </ruleset>

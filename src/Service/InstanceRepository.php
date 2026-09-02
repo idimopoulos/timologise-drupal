@@ -16,19 +16,30 @@ class InstanceRepository {
   public function __construct(protected EntityTypeManagerInterface $entityTypeManager) {}
 
   /**
-   * @return list<TimologiseInstance>
+   * Every configured business.
+   *
+   * @return \Drupal\timologise\Entity\TimologiseInstance[]
    *   The result.
    */
   public function all(bool $enabledOnly = TRUE): array {
-    $instances = $this->entityTypeManager
-      ->getStorage('timologise_instance')
-      ->loadMultiple();
+    $instances = [];
 
-    if ($enabledOnly) {
-      $instances = array_filter($instances, fn (TimologiseInstance $i): bool => $i->status());
+    foreach ($this->entityTypeManager->getStorage('timologise_instance')->loadMultiple() as $instance) {
+      // Narrowed here rather than trusted: loadMultiple() is typed as returning
+      // the generic entity interface, and every caller below wants the methods
+      // this class adds.
+      if (!$instance instanceof TimologiseInstance) {
+        continue;
+      }
+
+      if ($enabledOnly && !$instance->status()) {
+        continue;
+      }
+
+      $instances[] = $instance;
     }
 
-    return array_values($instances);
+    return $instances;
   }
 
   /**
@@ -54,7 +65,7 @@ class InstanceRepository {
    * The form uses this to stop two businesses claiming one store, which would
    * make which ΑΦΜ a document is issued under depend on load order.
    *
-   * @return array<string, string>
+   * @return array
    *   Store uuid => the label of the business that claims it.
    */
   public function storesClaimedByOthers(?TimologiseInstance $except = NULL): array {

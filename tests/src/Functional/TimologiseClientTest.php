@@ -20,8 +20,18 @@ use Drupal\Tests\BrowserTestBase;
  */
 class TimologiseClientTest extends BrowserTestBase {
 
+  /**
+   * The theme to install for the test.
+   *
+   * @var string
+   */
   protected $defaultTheme = 'stark';
 
+  /**
+   * Modules to install for the test.
+   *
+   * @var string[]
+   */
   protected static $modules = ['key', 'commerce', 'commerce_store', 'commerce_order', 'timologise'];
 
   /**
@@ -46,8 +56,18 @@ class TimologiseClientTest extends BrowserTestBase {
     $this->token = $token;
   }
 
+  /**
+   * The API token the provisioning command left behind.
+   *
+   * @var string
+   */
   protected string $token = '';
 
+  /**
+   * The instance the tests call.
+   *
+   * @var string
+   */
   protected string $apiBaseUrl = '';
 
   /**
@@ -123,8 +143,10 @@ class TimologiseClientTest extends BrowserTestBase {
   }
 
   /**
-   * The settings form is built from this: the module names a series, never a
-   * document type, so the merchant has to be shown which series produces which.
+   * The settings form is built from this.
+   *
+   * The module names a series, never a document type, so the merchant has to
+   * be shown which series produces which.
    */
   public function testItListsTheSeriesAndWhatEachOneIssues(): void {
     $series = $this->client()->listSeries();
@@ -197,7 +219,10 @@ class TimologiseClientTest extends BrowserTestBase {
   }
 
   /**
-   * @return array<string, mixed>
+   * Builds a draft through the API.
+   *
+   * @return array
+   *   The created draft.
    */
   protected function createDraft(): array {
     $series = getenv('TIMOLOGISE_SERIES_ID');

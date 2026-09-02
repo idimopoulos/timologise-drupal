@@ -6,6 +6,7 @@ namespace Drupal\timologise\Form;
 
 use Drupal\Core\Entity\EntityConfirmFormBase;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 
 /**
@@ -16,18 +17,18 @@ class TimologiseInstanceDeleteForm extends EntityConfirmFormBase {
   /**
    * {@inheritdoc}
    */
-  public function getQuestion(): string {
-    return (string) $this->t('Delete @label?', ['@label' => $this->entity->label()]);
+  public function getQuestion(): TranslatableMarkup {
+    return $this->t('Delete @label?', ['@label' => $this->entity->label()]);
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getDescription(): string {
+  public function getDescription(): TranslatableMarkup {
     // Deliberately specific: the documents already issued are not affected,
     // and somebody deleting this needs to know that as much as they need to
     // know that new orders stop being invoiced.
-    return (string) $this->t('Orders in its stores will stop being issued. Documents already issued are unaffected — they live on the instance, not here.');
+    return $this->t('Orders in its stores will stop being issued. Documents already issued are unaffected — they live on the instance, not here.');
   }
 
   /**
@@ -39,6 +40,11 @@ class TimologiseInstanceDeleteForm extends EntityConfirmFormBase {
 
   /**
    * {@inheritdoc}
+   *
+   * @param array $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     $this->entity->delete();

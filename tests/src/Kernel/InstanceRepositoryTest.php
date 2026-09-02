@@ -16,6 +16,11 @@ use Drupal\timologise\Entity\TimologiseInstance;
  */
 class InstanceRepositoryTest extends KernelTestBase {
 
+  /**
+   * Modules to install for the test.
+   *
+   * @var string[]
+   */
   protected static $modules = [
     'system', 'user', 'options', 'field', 'address', 'entity',
     // commerce_store carries a path base field, so the field type must exist
@@ -59,6 +64,13 @@ class InstanceRepositoryTest extends KernelTestBase {
 
   /**
    * A configured business.
+   *
+   * @param string $id
+   *   The machine name to give it.
+   * @param string[] $storeUuids
+   *   The stores it claims.
+   * @param array $values
+   *   Anything else to set on it.
    */
   protected function instance(string $id, array $storeUuids, array $values = []): TimologiseInstance {
     $instance = TimologiseInstance::create($values + [
@@ -97,8 +109,9 @@ class InstanceRepositoryTest extends KernelTestBase {
   }
 
   /**
-   * Two ΑΦΜ, two tokens, two businesses — the case settings hung on a single
-   * site could not express.
+   * Two businesses, each with its own token.
+   *
+   * The case settings hung on a single site could not express.
    */
   public function testTwoStoresCanIssueThroughDifferentBusinesses(): void {
     $first = $this->store('First');
@@ -124,6 +137,8 @@ class InstanceRepositoryTest extends KernelTestBase {
   }
 
   /**
+   * Reports a store already claimed by another business.
+   *
    * The form uses this to stop two businesses claiming one store, which would
    * make which ΑΦΜ a document is issued under depend on load order.
    */
@@ -139,8 +154,9 @@ class InstanceRepositoryTest extends KernelTestBase {
   }
 
   /**
-   * A business does not report its own stores as taken, or editing one would
-   * fail validation against itself.
+   * A business does not report its own stores as taken.
+   *
+   * Otherwise editing one would fail validation against itself.
    */
   public function testBusinessDoesNotClaimAgainstItself(): void {
     $shop = $this->store('Shop');
@@ -153,6 +169,8 @@ class InstanceRepositoryTest extends KernelTestBase {
   }
 
   /**
+   * The series map answers per document type.
+   *
    * Choosing a series is choosing a document type, so this mapping is the
    * whole of what the module knows about what it may issue.
    */
@@ -168,7 +186,7 @@ class InstanceRepositoryTest extends KernelTestBase {
   }
 
   /**
-   * The token is never in configuration, only the name of a key.
+   * Configuration carries the key's name, never the token.
    */
   public function testConfigurationCarriesTheKeyNameAndNotTheToken(): void {
     $this->instance('acme', [], ['key' => 'timologise_token']);

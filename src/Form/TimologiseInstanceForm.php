@@ -6,6 +6,7 @@ namespace Drupal\timologise\Form;
 
 use Drupal\Core\Entity\EntityForm;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\timologise\Entity\TimologiseInstance;
 use Drupal\timologise\Exception\TimologiseException;
 use Drupal\timologise\Service\ClientFactory;
 use Drupal\timologise\Service\InstanceRepository;
@@ -19,7 +20,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * nobody can check, and getting it wrong means documents issued under the
  * wrong type — which cannot be corrected, only credited.
  */
-final class TimologiseInstanceForm extends EntityForm {
+class TimologiseInstanceForm extends EntityForm {
 
   public function __construct(
     protected ClientFactory $clientFactory,
@@ -45,6 +46,14 @@ final class TimologiseInstanceForm extends EntityForm {
 
   /**
    * {@inheritdoc}
+   *
+   * @param array $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   *
+   * @return array
+   *   The form structure.
    */
   public function form(array $form, FormStateInterface $form_state): array {
     $form = parent::form($form, $form_state);
@@ -124,11 +133,14 @@ final class TimologiseInstanceForm extends EntityForm {
   /**
    * The series the instance holds, asked for as the form is built.
    *
-   * A saved map that points at a series which has since been archived is shown
-   * rather than silently dropped: the merchant needs to know why documents
-   * stopped being issued, and an empty select does not tell them.
+   * @return array
+   *   A form element.
+   *
+   *   A saved map pointing at a series that has since been archived is shown
+   *   rather than silently dropped: the merchant needs to know why documents
+   *   stopped being issued, and an empty select does not tell them.
    */
-  protected function seriesMap($instance): array {
+  protected function seriesMap(TimologiseInstance $instance): array {
     if ($instance->getBaseUrl() === '' || $instance->getKeyId() === '') {
       return [
         '#type' => 'item',
@@ -181,7 +193,8 @@ final class TimologiseInstanceForm extends EntityForm {
    *
    * A subset of what AADE defines.
    *
-   * @return array<string, string>
+   * @return array
+   *   Document type => a sentence describing it.
    */
   protected function documentTypes(): array {
     return [
@@ -199,9 +212,12 @@ final class TimologiseInstanceForm extends EntityForm {
   }
 
   /**
-   * @return array<string, string>
+   * The stores available to this business.
+   *
+   * @return array
+   *   Store UUID => label.
    */
-  protected function storeOptions($instance): array {
+  protected function storeOptions(TimologiseInstance $instance): array {
     $claimed = $this->instances->storesClaimedByOthers($instance->isNew() ? NULL : $instance);
     $options = [];
 
@@ -221,15 +237,23 @@ final class TimologiseInstanceForm extends EntityForm {
 
   /**
    * {@inheritdoc}
+   *
+   * @param array $form
+   *   The form structure. The keys are left open: a by-ref parameter cannot
+   *   promise more than the parent declares, because the caller writes back
+   *   into it.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    */
   public function validateForm(array &$form, FormStateInterface $form_state): void {
     parent::validateForm($form, $form_state);
 
     // Two businesses claiming one store would make which ΑΦΜ a document is
     // issued under depend on load order, which is not a thing to debug later.
-    $claimed = $this->instances->storesClaimedByOthers(
-      $this->entity->isNew() ? NULL : $this->entity,
-    );
+    /** @var \Drupal\timologise\Entity\TimologiseInstance $instance */
+    $instance = $this->entity;
+
+    $claimed = $this->instances->storesClaimedByOthers($instance->isNew() ? NULL : $instance);
 
     foreach (array_filter((array) $form_state->getValue('stores')) as $uuid) {
       if (isset($claimed[$uuid])) {
@@ -243,6 +267,11 @@ final class TimologiseInstanceForm extends EntityForm {
 
   /**
    * {@inheritdoc}
+   *
+   * @param array $form
+   *   The form structure.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    */
   public function save(array $form, FormStateInterface $form_state): int {
     /** @var \Drupal\timologise\Entity\TimologiseInstance $instance */

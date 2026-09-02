@@ -98,7 +98,7 @@ class TimologiseInstance extends ConfigEntityBase {
    * a developer's database and production, which would silently repoint a
    * deployed configuration at the wrong shop.
    *
-   * @var list<string>
+   * @var string[]
    */
   protected array $stores = [];
 
@@ -111,7 +111,7 @@ class TimologiseInstance extends ConfigEntityBase {
    * with "1.1 key contains a dot which is not supported". As a value the dot
    * is just a character.
    *
-   * @var list<array{type: string, series_id: int}>
+   * @var array[]
    */
   protected array $series = [];
 
@@ -121,14 +121,14 @@ class TimologiseInstance extends ConfigEntityBase {
    * Shaped as a list for the same reason, and for the same hazard: a tax rate
    * id is a machine name today, but nothing stops one carrying a dot tomorrow.
    *
-   * @var list<array{rate: string, vat_category: int}>
+   * @var array[]
    */
   protected array $vat_categories = [];
 
   /**
    * Fallback income classification, as ['type' => …, 'category' => …].
    *
-   * @var array<string, string>
+   * @var array
    */
   protected array $classifications = [];
 
@@ -142,6 +142,11 @@ class TimologiseInstance extends ConfigEntityBase {
    */
   protected string $issue_on = 'place';
 
+  /**
+   * How long to wait on the API, in seconds.
+   *
+   * @var int
+   */
   protected int $timeout = 30;
 
   /**
@@ -159,7 +164,9 @@ class TimologiseInstance extends ConfigEntityBase {
   }
 
   /**
-   * @return list<string>
+   * The Commerce stores issuing through this business.
+   *
+   * @return string[]
    *   The result.
    */
   public function getStoreUuids(): array {
@@ -187,16 +194,19 @@ class TimologiseInstance extends ConfigEntityBase {
   }
 
   /**
-   * The mapping as a map, for callers that want to read it rather than store it.
+   * The mapping as a map, for callers reading it rather than storing it.
    *
-   * @return array<string, int>
+   * @return array
+   *   Document type => series id.
    */
   public function getSeriesMap(): array {
     return array_column($this->series, 'series_id', 'type');
   }
 
   /**
-   * @param array<string, int|string> $map
+   * Replaces the type-to-series mapping.
+   *
+   * @param array $map
    *   Document type => series id.
    */
   public function setSeriesMap(array $map): static {
@@ -214,14 +224,20 @@ class TimologiseInstance extends ConfigEntityBase {
   }
 
   /**
-   * @return array<string, int>
+   * The tax-rate-to-VAT-category mapping, as a map.
+   *
+   * @return array
+   *   Tax rate id => myDATA VAT category.
    */
   public function getVatCategories(): array {
     return array_column($this->vat_categories, 'vat_category', 'rate');
   }
 
   /**
-   * @return array<string, string>
+   * The fallback income classification.
+   *
+   * @return array
+   *   The classification, as type and category.
    */
   public function getClassifications(): array {
     return $this->classifications;

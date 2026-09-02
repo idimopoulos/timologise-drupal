@@ -20,7 +20,8 @@ use Psr\Log\LoggerInterface;
  * problem — it is a document number that cannot be recovered.
  *
  * That is why this class never wraps the two calls into one method. A caller
- * that holds a draft id can always retry safely; a caller that does not, cannot.
+ * that holds a draft id can always retry safely; a caller that does not,
+ * cannot.
  *
  * Built per business by {@see \Drupal\timologise\Service\ClientFactory}
  * rather than registered as one shared service: a site with two ΑΦΜ has two
@@ -29,6 +30,20 @@ use Psr\Log\LoggerInterface;
  */
 class TimologiseClient {
 
+  /**
+   * Constructs a client for one business.
+   *
+   * @param \GuzzleHttp\ClientInterface $httpClient
+   *   The HTTP client.
+   * @param \Psr\Log\LoggerInterface $logger
+   *   Where refusals are recorded.
+   * @param string $baseUrl
+   *   The instance URL, without a trailing slash.
+   * @param string $token
+   *   The API token, fetched from the key module by the factory.
+   * @param int $timeout
+   *   How long to wait, in seconds.
+   */
   public function __construct(
     protected ClientInterface $httpClient,
     protected LoggerInterface $logger,
@@ -42,9 +57,10 @@ class TimologiseClient {
    *
    * Cheap to repeat: no number is taken and nothing reaches AADE.
    *
-   * @param array<string, mixed> $invoice
+   * @param array $invoice
+   *   The draft payload, as the API expects it.
    *
-   * @return array<string, mixed>
+   * @return array
    *   The created draft, whose 'id' stage two needs.
    */
   public function createDraft(array $invoice): array {
@@ -54,35 +70,49 @@ class TimologiseClient {
   /**
    * Stage two: issue a draft.
    *
-   * Safe to repeat for the same id.
+   * Safe to repeat for the same id. A document already transmitted answers with
+   * the ΜΑΡΚ it was given, so a retry after a lost response is
+   * indistinguishable from the first success.
    *
-   * A document already transmitted answers with the ΜΑΡΚ it was given, so a
-   * retry after a lost response is indistinguishable from the first success —
-   * which is the whole reason the flow is shaped this way.
+   * @param int|string $draftId
+   *   The id returned by createDraft().
    *
-   * @return array<string, mixed>
+   * @return array
+   *   The issued document.
    */
   public function issue(int|string $draftId): array {
     return $this->request('POST', "invoices/{$draftId}/issue");
   }
 
   /**
-   * @return array<string, mixed>
+   * Reads a document back.
+   *
+   * @param int|string $id
+   *   The document id.
+   *
+   * @return array
+   *   The document.
    */
   public function getInvoice(int|string $id): array {
     return $this->request('GET', "invoices/{$id}");
   }
 
   /**
-   * Send the document to its customer.
+   * Sends the document to its customer.
    *
    * The language is deliberately not passed unless the caller means it: the API
    * works it out from the customer, which is a better answer than anything a
    * shop's locale could offer.
    *
-   * @param list<array{name?: string|null, email: string}> $recipients
+   * @param int|string $id
+   *   The document id.
+   * @param array $recipients
+   *   Each entry an array with an 'email' and optionally a 'name'.
+   * @param string|null $language
+   *   An explicit language, or NULL to let the customer decide.
    *
-   * @return array<string, mixed>
+   * @return array
+   *   What was sent, and in which language.
    */
   public function send(int|string $id, array $recipients, ?string $language = NULL): array {
     $payload = ['recipients' => $recipients];
@@ -95,32 +125,34 @@ class TimologiseClient {
   }
 
   /**
-   * Find or create the counterparty.
+   * Finds or creates the counterparty.
    *
    * The API answers with the existing record when the ΑΦΜ is already known, so
    * a shop that cannot tell whether it has sold to this customer before does
    * not have to: asking twice is the same as asking once.
    *
-   * @param array<string, mixed> $customer
+   * @param array $customer
+   *   The counterparty, as the API expects it.
    *
-   * @return array<string, mixed>
+   * @return array
+   *   The customer, existing or created.
    */
   public function upsertCustomer(array $customer): array {
     return $this->request('POST', 'customers', $customer);
   }
 
   /**
-   * The series this business can issue under, and the type each one produces.
+   * The series this business can issue under.
    *
    * The module never names a document type to the API — it names a series, and
-   * the series decides. So this is what the settings form is built from: the
-   * merchant maps each type the shop can produce to one of these.
+   * the series decides. So this is what the settings form is built from.
    *
    * @param bool $includeArchived
    *   Archived series may not be issued under, but are needed to explain a
    *   saved mapping that points at one.
    *
-   * @return list<array<string, mixed>>
+   * @return array
+   *   Each entry a series, carrying the document type it issues.
    */
   public function listSeries(bool $includeArchived = FALSE): array {
     $response = $this->request('GET', 'series', NULL, $includeArchived ? ['include_archived' => 1] : []);
@@ -129,10 +161,13 @@ class TimologiseClient {
   }
 
   /**
-   * The series to issue a given document type under, or NULL when the merchant
-   * has not mapped one.
+   * The first series issuing a given document type.
    *
-   * @return array<string, mixed>|null
+   * @param string $invoiceType
+   *   A myDATA document type, for example "1.1".
+   *
+   * @return array|null
+   *   The series, or NULL when none issues that type.
    */
   public function seriesForType(string $invoiceType): ?array {
     $matches = $this->request('GET', 'series', NULL, ['invoice_type' => $invoiceType])['data'] ?? [];
@@ -145,6 +180,9 @@ class TimologiseClient {
    *
    * Used by the settings form, so somebody finds out at the moment they save
    * rather than at the moment a customer is waiting for an invoice.
+   *
+   * @return bool
+   *   TRUE when the instance answered.
    */
   public function ping(): bool {
     try {
@@ -158,10 +196,22 @@ class TimologiseClient {
   }
 
   /**
-   * @param array<string, mixed>|null $body
-   * @param array<string, mixed> $query
+   * Makes one call, and turns a refusal into an exception.
    *
-   * @return array<string, mixed>
+   * @param string $method
+   *   The HTTP method.
+   * @param string $path
+   *   The path below /api/v1.
+   * @param array|null $body
+   *   A JSON body, or NULL for none.
+   * @param array $query
+   *   Query parameters.
+   *
+   * @return array
+   *   The decoded response.
+   *
+   * @throws \Drupal\timologise\Exception\TimologiseException
+   *   When the instance is unconfigured, unreachable, or refuses.
    */
   protected function request(string $method, string $path, ?array $body = NULL, array $query = []): array {
     if ($this->baseUrl === '' || $this->token === '') {
