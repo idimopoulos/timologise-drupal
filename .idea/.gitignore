@@ -1,7 +1,14 @@
-# Machine-specific: interpreters, window layout, local run configs.
+# Machine-specific: window layout, interpreters, local run configs, and the
+# database connections PhpStorm discovers from ddev.
 /workspace.xml
 /tasks.xml
 /usage.statistics.xml
 /shelf/
-/dataSources.local.xml
 /httpRequests/
+/dataSources/
+/dataSources.xml
+/dataSources.local.xml
+/remote-mappings.xml
+/php-test-framework.xml
+/phpunit.xml
+/copilot*
