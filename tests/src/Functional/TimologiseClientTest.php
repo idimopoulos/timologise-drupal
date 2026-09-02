@@ -101,6 +101,31 @@ class TimologiseClientTest extends BrowserTestBase {
   }
 
   /**
+   * The settings form is built from this: the module names a series, never a
+   * document type, so the merchant has to be shown which series produces which.
+   */
+  public function testItListsTheSeriesAndWhatEachOneIssues(): void {
+    $series = $this->client()->listSeries();
+
+    $this->assertNotEmpty($series, 'The provisioned business should carry starter series.');
+
+    foreach ($series as $one) {
+      $this->assertArrayHasKey('id', $one);
+      $this->assertArrayHasKey('invoice_type', $one);
+      $this->assertArrayHasKey('invoice_type_label_en', $one);
+      $this->assertFalse($one['archived'], 'Archived series should not be offered by default.');
+    }
+
+    $types = array_column($series, 'invoice_type');
+    $this->assertContains('1.1', $types, 'A shop needs somewhere to issue a sales invoice.');
+  }
+
+  public function testItCanFindTheSeriesForOneType(): void {
+    $this->assertSame('1.1', $this->client()->seriesForType('1.1')['invoice_type']);
+    $this->assertNull($this->client()->seriesForType('8.1'), 'An unmapped type has no series.');
+  }
+
+  /**
    * A draft takes no number, so a shop that retries has lost nothing.
    */
   public function testADraftCostsNothing(): void {

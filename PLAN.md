@@ -183,14 +183,14 @@ so the admin view of orders awaiting a document is a warning when it is not empt
 
 ## What the API still needs
 
-**`GET /api/v1/series`.** A series carries the invoice type, so choosing a series
-*is* choosing the type — and the settings form has nothing to populate its map
-from. Without it a merchant types integers copied out of another system. This is
-the first thing to build, and it belongs on the API side.
+Nothing blocking. `GET /api/v1/series` is built: it lists a business's series
+with the document type each one issues, in Greek and English, narrowable by type
+and excluding archived series unless asked. `TimologiseClient::listSeries()`
+consumes it, and the settings form is built from it.
 
 ## Build order
 
-1. `GET /api/v1/series` on the API.
+1. ~~`GET /api/v1/series` on the API.~~ Done.
 2. Per-store settings: instance URL, key reference, series map, VAT map, defaults.
 3. Type resolution as a testable service, with the table above as its test.
 4. The variation-type setting and per-variation override.

@@ -100,6 +100,37 @@ class TimologiseClient {
   }
 
   /**
+   * The series this business can issue under, and the type each one produces.
+   *
+   * The module never names a document type to the API — it names a series, and
+   * the series decides. So this is what the settings form is built from: the
+   * merchant maps each type the shop can produce to one of these.
+   *
+   * @param bool $includeArchived
+   *   Archived series may not be issued under, but are needed to explain a
+   *   saved mapping that points at one.
+   *
+   * @return list<array<string, mixed>>
+   */
+  public function listSeries(bool $includeArchived = FALSE): array {
+    $response = $this->request('GET', 'series', NULL, $includeArchived ? ['include_archived' => 1] : []);
+
+    return $response['data'] ?? [];
+  }
+
+  /**
+   * The series to issue a given document type under, or NULL when the merchant
+   * has not mapped one.
+   *
+   * @return array<string, mixed>|null
+   */
+  public function seriesForType(string $invoiceType): ?array {
+    $matches = $this->request('GET', 'series', NULL, ['invoice_type' => $invoiceType])['data'] ?? [];
+
+    return $matches[0] ?? NULL;
+  }
+
+  /**
    * Whether the configured credentials actually work.
    *
    * Used by the settings form, so somebody finds out at the moment they save
