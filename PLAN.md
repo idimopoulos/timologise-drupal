@@ -1,7 +1,7 @@
 # Plan
 
 How the module works, where it hooks into Commerce, and how it decides what
-kind of document to issue.
+document to issue.
 
 ## The shape
 
@@ -12,152 +12,198 @@ calling timologise.online, which owns everything about AADE.
 Nothing about myDATA leaks into Commerce's own entities. The module reads an
 order and writes back a record of what was issued for it.
 
-## When an invoice is issued
+## Settings live on the store
 
-**On the order's `place` transition, from a queued job.**
+Not on the site. A Commerce store is potentially a different ΑΦΜ, and on the API
+a business is a tenant reached with its own token — so a second store is a
+second tenant, not a second configuration of the first.
 
-Not during checkout. AADE is somebody else's server and it is occasionally
-slow, occasionally down, and occasionally rate-limiting a busy afternoon. A
-customer who has paid must not be watching a spinner while we find that out,
-and an order that is otherwise complete must never fail because a tax authority
-was unreachable.
+Per store: the instance URL, the token, the series map, the VAT map and the
+classification defaults. A site with one store, which is nearly all of them,
+fills this in once and never thinks about it again.
 
-So the transition enqueues, and the queue does the work. Which transition is
-configurable, because a shop that invoices on payment rather than on placement
-is not doing anything unusual.
+**The token is held by [`key`](https://www.drupal.org/project/key)**, a hard
+dependency. Stored in configuration it would be in every config export, every
+database dump and every screenshot of the settings form. The module stores the
+name of a key, and the key module stores the secret wherever that site has
+decided secrets belong.
 
-## The two calls, as two queue steps
+## When a document is issued
 
-This is why the API's issue flow is split, and the module leans on it:
+**On checkout completion, from a queued job.**
+
+Greek law requires the document at the time of supply, which for a shop is the
+moment the order is placed. That is the default, and the settings form says so
+rather than presenting it as a preference: a shop that moves it to a payment
+transition should know it is making a decision about compliance, not about
+convenience.
+
+The work is queued because AADE is somebody else's server, occasionally slow and
+occasionally down. A customer who has paid must not be watching a spinner while
+we find that out, and an order must never fail to complete because a tax
+authority was unreachable.
+
+## Two calls, two queue steps
+
+The API splits issuing deliberately, and the module leans on it:
 
 1. **Create the draft.** No number is taken and nothing reaches AADE. The
-   returned id is written to the order immediately.
+   returned id is written against the order immediately.
 2. **Issue that draft.** Names a document that already exists.
 
-A worker that dies between the two resumes from step two. A worker that dies
+A worker that dies between the steps resumes at step two. A worker that dies
 *during* step two retries it — and because the draft id is stable, the API
 answers with the ΜΑΡΚ it already assigned rather than issuing a second document.
-Greek numbering is gapless by law, so this is the difference between a retry and
-a number that can never be recovered.
+Greek numbering is gapless by law, so that is the difference between a retry and
+a document number that can never be recovered.
 
 The module therefore never wraps both calls in one unit of work.
 
-## How the invoice type is decided
+## One document per order
 
-Three things decide it, and the order already knows two of them.
+Whatever the order contains. This is not a simplification, it is what AADE's own
+rules allow — the sales types admit service lines, and only the service types are
+restrictive:
 
-| Buyer | Established | Selling | Document |
+| Type | Line classification categories it permits |
+| --- | --- |
+| 1.1 / 1.2 / 1.3 | `1_1`, `1_2`, **`1_3` services**, `1_4`, `1_5`, `1_7`, `1_8`, `1_9` |
+| 2.1 / 2.2 / 2.3 | **`1_3` services** only, plus `1_5`, `1_8`, `1_9` |
+| 11.1 | `1_1`, `1_2`, **`1_3` services**, `1_4`, `1_5`, `1_6`, … |
+| 11.2 | **`1_3` services** only, plus `1_5`, `1_6`, `1_8`, `1_9` |
+
+So a mixed order takes the **goods-family** type, because that is the one that
+admits both. The service types would reject the goods lines.
+
+The goods-versus-services distinction still reaches the books, per line, through
+the classification category — `1_1`/`1_2` for goods and `1_3` for services — and
+the VAT treatment through each line's VAT category and exemption. Nothing is
+lost by keeping one document; the detail lives where AADE puts it.
+
+## Which document
+
+| Buyer | Established | Any goods line? | Document |
 | --- | --- | --- | --- |
-| Has a ΑΦΜ | Greece | goods | **1.1** Τιμολόγιο Πώλησης |
-| Has a ΑΦΜ | Greece | services | **2.1** Τιμολόγιο Παροχής Υπηρεσιών |
-| Has a ΑΦΜ | EU | goods | **1.2** intra-community supply |
-| Has a ΑΦΜ | EU | services | **2.2** intra-community services |
-| Has a ΑΦΜ | Third country | goods | **1.3** supply to a third country |
-| Has a ΑΦΜ | Third country | services | **2.3** services to a third country |
-| No ΑΦΜ | anywhere | goods | **11.1** ΑΛΠ retail receipt |
-| No ΑΦΜ | anywhere | services | **11.2** ΑΠΥ retail service receipt |
+| Has a ΑΦΜ | Greece | yes | **1.1** Τιμολόγιο Πώλησης |
+| Has a ΑΦΜ | Greece | no | **2.1** Τιμολόγιο Παροχής Υπηρεσιών |
+| Has a ΑΦΜ | EU | yes | **1.2** intra-community supply |
+| Has a ΑΦΜ | EU | no | **2.2** intra-community services |
+| Has a ΑΦΜ | Third country | yes | **1.3** supply to a third country |
+| Has a ΑΦΜ | Third country | no | **2.3** services to a third country |
+| No ΑΦΜ | anywhere | yes | **11.1** ΑΛΠ retail receipt |
+| No ΑΦΜ | anywhere | no | **11.2** ΑΠΥ retail service receipt |
 
-- **Has a ΑΦΜ** comes from the billing profile. A field is added to the customer
-  profile type for it; an order without one is a retail sale, which is the
-  common case for a shop and needs no data the customer would not give.
-- **Established where** comes from the billing profile's country, against the EU
-  member list. Not the shipping address: VAT follows who is billed.
-- **Selling what** cannot be derived. Nothing in a Commerce product says whether
-  it is goods or a service, and the distinction is a tax one rather than a
-  physical one — a downloadable file is a service, a printed book is goods. So
-  it is **configured per product variation type**, defaulting to goods.
+- **Has a ΑΦΜ** — a field on the billing profile, empty by default. Its presence
+  *is* the switch between an invoice and a retail receipt.
+- **Established where** — the billing profile's country against the EU member
+  list. Not the shipping address: VAT follows who is billed.
+- **Any goods line** — from the per-variation designation below.
 
-**A mixed order** — goods and services together — is the case a table cannot
-settle. The default is to treat the order as goods (1.1/11.1), because that is
-what most Greek shops do and what an accountant expects; a setting allows
-"refuse and flag for a person" for shops where the distinction carries real
-money.
+### Retail carries no counterparty, and no placeholder for one
 
-## Series, and the gap this depends on
+A customer with ΑΦΜ `000000000` is the wrong answer here. Retail types are
+*defined* by identifying no counterparty, and the API refuses one outright:
+`DocumentValidator` — "A retail document must not name a counterparty VAT
+number." It is also the worse answer on data protection: AADE does not want
+consumer identities on retail receipts, and sending them anyway puts a copy of
+the shop's customers in a tax authority's records for no benefit.
 
-The API takes a `series_id`, and a series carries the invoice type — so
-**choosing a series is choosing the type**. The module therefore holds a map:
-resolved type → series id, set once by the merchant.
+The complete answer is the escalation Greek shops already make at the till. No
+ΑΦΜ, retail receipt. The customer wants it for their expenses, they give a ΑΦΜ,
+and it becomes 1.1 or 2.1. Their name and address stay in Commerce for the
+shop's own records and for the PDF; they simply do not go to AADE.
 
-**The API cannot yet be asked what series exist.** There is no
-`GET /api/v1/series`, so the settings form has nothing to populate itself from
-and the merchant would be typing integers copied out of another system. That
-endpoint is a prerequisite for the settings form, and it is the first thing to
-add on the API side.
+## Goods or services
+
+Not derivable. Nothing in a Commerce product says which, and it is a tax
+distinction rather than a physical one — a downloadable file is a service, a
+printed book is goods.
+
+The order item references a **product variation**, so that is where it must be
+resolvable from:
+
+- a **setting on the variation type**, since most shops have variation types
+  that are cleanly one or the other, and
+- an **optional override on the variation**, for the odd product that is not.
+
+Zero per-product data entry in the common case, with an escape hatch. The same
+shape Commerce already uses for tax.
 
 ## Lines
 
 - **Money** comes from Commerce's own totals, already rounded. The module does
-  not recompute; two systems arriving at cents independently is how a document
-  gets refused for a one-cent disagreement.
-- **VAT category** maps from the Commerce tax rate on each item to a myDATA
-  category (24%, 13%, 6%, 0%, exempt). Held as a map so a shop with unusual
-  rates can correct it, and an unmapped rate stops the order rather than
-  guessing — a wrong VAT category is a wrong return.
-- **Income classification** (E3 codes) is an accounting decision, not a
-  technical one. Configured per product variation type, with the shop's default
-  applied to anything unset.
+  not recompute: two systems arriving at cents independently is how a document
+  gets refused over one cent.
+- **VAT category** maps from each item's Commerce tax rate to a myDATA category.
+  Held as a map so a shop with unusual rates can correct it. An unmapped rate
+  stops the order rather than guessing — a wrong VAT category is a wrong return.
+- **Classification** follows the line's goods/services designation, defaulting
+  to `1_1`/`1_3`, overridable per variation type for shops selling their own
+  production (`1_2`) or fixed assets (`1_4`).
 
 ## Refunds
 
-A Commerce refund issues a **credit note against the original**, not a
-correction of it: a transmitted document is immutable at AADE.
+A Commerce refund issues a **credit note against the original**, never a
+correction: a transmitted document is immutable at AADE.
 
-- Refunding a 1.x/2.x document issues **5.1**, correlated to the original.
-- Refunding a 11.x receipt issues **11.4** retail credit note.
+- Against a 1.x/2.x invoice → **5.1**, correlated to the original.
+- Against a 11.x receipt → **11.4** retail credit note.
 
-The API's draft payload already accepts `correlated_invoice_id`, so the module
-holds the original's id against the order and passes it.
-
-Partial refunds issue a credit note for the refunded amount. A second partial
-refund issues a second credit note; they are not merged.
+The API's draft payload accepts `correlated_invoice_id`, so the module holds the
+original's id and passes it. Partial refunds issue a credit note for the amount
+refunded; a second partial refund issues a second credit note, and they are not
+merged.
 
 ## What is stored
 
-A `timologise_invoice` entity per issued document, referencing the order:
+A `timologise_invoice` entity per document, referencing the order:
 
-- the draft id (written before issuing, which is what makes retry safe)
+- the draft id, written before issuing, which is what makes a retry safe
 - the ΜΑΡΚ, UID, authentication code and QR URL once accepted
-- the resolved document type and series
+- the resolved type and series
 - the last failure, in AADE's own words
 
-Kept as its own entity rather than fields on the order because an order can
-have several documents over its life — an invoice and then two credit notes —
-and a set of fields can hold one.
+Its own entity rather than fields on the order, because an order accumulates
+documents over its life — an invoice and then two credit notes — and a set of
+fields holds one.
 
-The customer sees the ΜΑΡΚ and a link on their order; the shop sees the same
-plus the failure reason when there is one.
+The customer sees the ΜΑΡΚ and a link on their order. The shop sees the same,
+plus the reason when there is one.
 
 ## When it fails
 
-- **Retryable** — the API says `issue_in_progress`, or the instance is
-  unreachable. Backs off and retries; the queue is the right place and the draft
-  id makes it safe.
+- **Retryable** — `issue_in_progress`, or the instance unreachable. Backs off and
+  retries; the draft id makes that safe.
 - **Not retryable** — `not_issuable` or `validation_failed`. Something about the
-  order is wrong and no amount of retrying fixes it. Recorded against the order
-  with AADE's own sentence and surfaced in an admin view of orders awaiting a
-  document.
+  order is wrong and retrying will not fix it. Recorded against the order in
+  AADE's own words.
 
-Never silent. A shop that has been failing to invoice for a week must find out
-on day one, so the admin view is a warning when it is not empty.
+Never silent. A shop that has failed to invoice for a week must learn on day one,
+so the admin view of orders awaiting a document is a warning when it is not empty.
+
+## What the API still needs
+
+**`GET /api/v1/series`.** A series carries the invoice type, so choosing a series
+*is* choosing the type — and the settings form has nothing to populate its map
+from. Without it a merchant types integers copied out of another system. This is
+the first thing to build, and it belongs on the API side.
 
 ## Build order
 
-1. **`GET /api/v1/series` on the API.** Everything configurable depends on it.
-2. Settings form: instance URL, token, series map, VAT map, classification defaults.
+1. `GET /api/v1/series` on the API.
+2. Per-store settings: instance URL, key reference, series map, VAT map, defaults.
 3. Type resolution as a testable service, with the table above as its test.
-4. The two queue jobs and the order-place subscriber.
-5. The `timologise_invoice` entity and the admin view.
-6. Refunds and credit notes.
-7. Customer-facing ΜΑΡΚ and document link.
+4. The variation-type setting and per-variation override.
+5. The two queue jobs and the checkout-completion subscriber.
+6. The `timologise_invoice` entity and the admin view.
+7. Refunds and credit notes.
+8. Customer-facing ΜΑΡΚ and document link.
 
 ## Open questions
 
-- **Which Commerce transition** should issue by default — `place`, or a payment
-  transition? Shops differ, and the answer decides what "the invoice date" means.
-- **One store, one business?** A Drupal site with several Commerce stores may be
-  several ΑΦΜ or one. The module assumes one business per site for now; several
-  would mean a token per store.
-- **Retail receipts (11.1/11.2) carry no counterparty.** Confirm that is what the
-  shop wants for consumer sales, rather than issuing 11.3 simplified invoices
-  with the customer's details.
+- **VIES.** The recapitulative statement reports intra-community goods and
+  services in separate boxes. Keeping one document means that split is derived
+  from line classifications rather than from the document type. The data is
+  there; worth confirming the accountant's software reads it that way.
+- **One store, one business** is assumed. Several stores on one ΑΦΜ would mean
+  sharing a token, which the per-store settings allow but nothing enforces.
