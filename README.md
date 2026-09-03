@@ -16,44 +16,6 @@ ddev symlink-project    # link this module into web/modules/custom
 `ddev poser` installs Drupal Commerce because the module integrates with it and
 the tests need it — see `require-dev` in composer.json.
 
-## Tests need no instance
-
-`timologise_mock_server` answers the API from within Drupal, on the site's own
-routes. The tests point the client at it and get a real HTTP round trip — the
-client, its headers and its error handling are all genuinely exercised — with
-nothing to raise and nothing to provision.
-
-```bash
-ddev phpunit tests/src
-```
-
-### The contract test
-
-A mock encodes our understanding of the contract and cannot notice when the
-contract moves. `TimologiseClientTest` checks that understanding against a real
-instance, and **skips unless one is provisioned**, so it costs nothing until you
-want the answer. Worth running before a release and after any API change.
-
-`.ddev/docker-compose.timologise.yaml` builds timologise.online from its own
-Dockerfile and runs it beside Drupal, reachable as `http://timologise-api:8000`.
-
-```bash
-ddev timologise-provision
-```
-
-That migrates the instance, creates a business, mints an API token and writes it
-to `.ddev/.timologise-token`, which the tests read. Run it once after `ddev start`.
-
-The application source is expected at `../timologise.online`. Point elsewhere with:
-
-```bash
-ddev config --web-environment-add=TIMOLOGISE_PATH=../../wherever
-```
-
-The bundled instance holds **no AADE credentials**, so documents can be drafted
-but not transmitted. That is deliberate: a suite that transmits to a tax
-authority on every run is one nobody can afford to run twice.
-
 ## Tests
 
 ```bash
@@ -62,8 +24,15 @@ ddev phpcs
 ddev phpstan
 ```
 
-Tests that need the API skip themselves when it has not been provisioned, so the
-rest still run anywhere.
+No instance, no provisioning, nothing to raise. `timologise_mock_server`
+answers the API from within Drupal on the site's own routes, so the client gets
+a real HTTP round trip against something that behaves as the API does.
+
+**The mock is a promise about the API, and nothing enforces it.** Both sides are
+ours, so when timologise.online's API changes — a new field, a different error
+code, a changed status — `timologise_mock_server` has to change with it in the
+same breath. Nothing here will fail if it does not; the tests will keep passing
+against a mock that has quietly stopped being true.
 
 ## Configuring it
 
