@@ -17,6 +17,7 @@ use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Url;
 use Drupal\timologise\Entity\TimologiseInvoice;
 use Drupal\timologise\Service\IssuePolicy;
 use Drupal\timologise\Service\ProductClassifier;
@@ -152,18 +153,28 @@ function timologise_commerce_order_view(array &$build, EntityInterface $order, E
       continue;
     }
 
-    $items[] = [
-      '#type' => 'inline_template',
-      // The document type is shown beside the ΜΑΡΚ because an order can carry
-      // several — an invoice and then the credit notes that answered it — and
-      // a bare list of numbers does not say which is which.
-      '#template' => '{{ type }} {{ number }} — ΜΑΡΚ {{ mark }}',
-      '#context' => [
-        'type' => $record->get('document_type')->value,
-        'number' => $record->get('document_number')->value ?? '',
-        'mark' => $record->getMark(),
-      ],
-    ];
+    // The document type is shown beside the ΜΑΡΚ because an order can carry
+    // several — an invoice and then the credit notes that answered it — and a
+    // bare list of numbers does not say which is which.
+    $label = trim(sprintf(
+      '%s %s — ΜΑΡΚ %s',
+      (string) $record->get('document_type')->value,
+      (string) ($record->get('document_number')->value ?? ''),
+      (string) $record->getMark(),
+    ));
+
+    $url = $record->getShareUrl();
+
+    // Linked when there is somewhere to go. A ΜΑΡΚ is the number a Greek buyer
+    // is told to keep; the document is the thing they actually want to open.
+    $items[] = $url === NULL
+      ? ['#plain_text' => $label]
+      : [
+        '#type' => 'link',
+        '#title' => $label,
+        '#url' => Url::fromUri($url),
+        '#attributes' => ['target' => '_blank', 'rel' => 'noopener'],
+      ];
   }
 
   $build['timologise'] = [

@@ -217,8 +217,6 @@ consumes it, and the settings form is built from it.
 
 ## Still open
 
-- **A link to the document itself.** The ΜΑΡΚ is shown on the order; the PDF
-  lives on the instance and the API exposes no address for it.
 - **Nothing has been transmitted to AADE.** Every path here is tested against a
   mock that answers as the API does. The API itself has never sent a document to
   a tax authority, which no amount of work in this repository settles.

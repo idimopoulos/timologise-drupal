@@ -228,6 +228,38 @@ class MockApiController extends ControllerBase {
   }
 
   /**
+   * Mints a document's public address.
+   *
+   * @param \Symfony\Component\HttpFoundation\Request $request
+   *   The request.
+   * @param int $id
+   *   The document id.
+   *
+   * @return \Symfony\Component\HttpFoundation\JsonResponse
+   *   The address.
+   */
+  public function link(Request $request, int $id): JsonResponse {
+    if ($refusal = $this->guard($request)) {
+      return $refusal;
+    }
+
+    $document = $this->server->document($id);
+
+    if ($document === NULL) {
+      return $this->refuse('not_found', 'No such document.', 404);
+    }
+
+    // An unissued document has nothing to show, as the real API says.
+    if ($document['state'] !== 'transmitted') {
+      return $this->refuse('not_transmitted', 'Only a transmitted document has anything to show.', 409);
+    }
+
+    $url = $this->server->shareUrl($id);
+
+    return new JsonResponse(['data' => ['url' => $url, 'pdf_url' => $url . '/pdf']]);
+  }
+
+  /**
    * A refusal in the shape the real API uses.
    *
    * @param string $code

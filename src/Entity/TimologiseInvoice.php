@@ -123,6 +123,11 @@ class TimologiseInvoice extends ContentEntityBase {
     $fields['qr_url'] = BaseFieldDefinition::create('uri')
       ->setLabel(new TranslatableMarkup('QR URL'));
 
+    // The document's public address. Minted on request rather than at issue
+    // time, so a document nobody has been shown has no address at all.
+    $fields['share_url'] = BaseFieldDefinition::create('uri')
+      ->setLabel(new TranslatableMarkup('Document URL'));
+
     // AADE's own sentence, kept verbatim. It is written for the person doing
     // the invoicing, and paraphrasing loses the only description of the
     // problem anybody is going to get.
@@ -211,6 +216,43 @@ class TimologiseInvoice extends ContentEntityBase {
     $this->set('failure', NULL);
 
     return $this;
+  }
+
+  /**
+   * Records what AADE returned.
+   *
+   * @param array $document
+   *   The issued document as the API describes it.
+   *
+   * @return $this
+   *   This document.
+   */
+
+  /**
+   * Records the public address the document was given.
+   *
+   * @param string $url
+   *   The address.
+   *
+   * @return $this
+   *   This document.
+   */
+  public function recordShareUrl(string $url): static {
+    $this->set('share_url', $url);
+
+    return $this;
+  }
+
+  /**
+   * The document's public address, once one has been minted.
+   *
+   * @return string|null
+   *   The address.
+   */
+  public function getShareUrl(): ?string {
+    $value = $this->get('share_url')->value;
+
+    return is_string($value) && $value !== '' ? $value : NULL;
   }
 
   /**

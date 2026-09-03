@@ -204,6 +204,29 @@ class MockServer {
   }
 
   /**
+   * The public address of a document, minted once and then stable.
+   *
+   * A link already given to a customer must keep working, so asking twice
+   * returns the same address rather than rotating it.
+   *
+   * @param int $id
+   *   The document id.
+   *
+   * @return string
+   *   The address.
+   */
+  public function shareUrl(int $id): string {
+    $drafts = $this->drafts();
+
+    if (!isset($drafts[$id]['share_url'])) {
+      $drafts[$id]['share_url'] = 'https://example.gr/d/token-' . $id;
+      $this->state->set(self::DRAFTS, $drafts);
+    }
+
+    return $drafts[$id]['share_url'];
+  }
+
+  /**
    * Finds or creates a counterparty, as the real endpoint does.
    *
    * @param array $payload

@@ -139,6 +139,31 @@ class MockServerClientTest extends BrowserTestBase {
   }
 
   /**
+   * A document gets a public address only when one is asked for.
+   */
+  public function testDocumentAddressIsMintedOnRequestAndThenStable(): void {
+    $id = $this->client()->createDraft($this->payload())['data']['id'];
+
+    // Nothing to show before it is transmitted.
+    try {
+      $this->client()->link($id);
+      $this->fail('An unissued document has no address.');
+    }
+    catch (TimologiseException $e) {
+      $this->assertSame('not_transmitted', $e->getErrorCode());
+    }
+
+    $this->client()->issue($id);
+
+    $first = $this->client()->link($id);
+    $this->assertNotEmpty($first['url']);
+    $this->assertSame($first['url'] . '/pdf', $first['pdf_url']);
+
+    // A link already given to a customer must keep working.
+    $this->assertSame($first['url'], $this->client()->link($id)['url']);
+  }
+
+  /**
    * The series list is what a settings form is built from.
    */
   public function testSeriesCarryTheTypeTheyIssue(): void {

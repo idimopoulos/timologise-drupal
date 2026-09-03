@@ -56,3 +56,12 @@ timologise_mock_server.send:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
     id: \d+
+
+timologise_mock_server.link:
+  path: '/timologise-mock/api/v1/invoices/{id}/link'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::link'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+

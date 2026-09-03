@@ -142,6 +142,23 @@ class TimologiseClient {
   }
 
   /**
+   * Mints the document's public address.
+   *
+   * A deliberate act rather than something every document carries: until it is
+   * asked for, the document has no public address at all. Asking twice returns
+   * the same one, so a link already given to a customer keeps working.
+   *
+   * @param int|string $id
+   *   The document id.
+   *
+   * @return array
+   *   The address, and the address of its PDF.
+   */
+  public function link(int|string $id): array {
+    return $this->request('POST', "invoices/{$id}/link")['data'] ?? [];
+  }
+
+  /**
    * The series this business can issue under.
    *
    * The module never names a document type to the API — it names a series, and

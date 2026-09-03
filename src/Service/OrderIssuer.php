@@ -131,7 +131,26 @@ class OrderIssuer {
       }
 
       $issued = $client->issue((int) $record->getDraftId());
-      $record->recordIssued($issued['data'] ?? [])->save();
+      $record->recordIssued($issued['data'] ?? []);
+
+      // Asked for here rather than left to the customer's first visit: the
+      // address is what turns a ΜΑΡΚ on an order page into a document somebody
+      // can actually open, and a failure to mint one must not lose the ΜΑΡΚ.
+      try {
+        $link = $client->link((int) $record->getDraftId());
+
+        if (isset($link['url'])) {
+          $record->recordShareUrl((string) $link['url']);
+        }
+      }
+      catch (TimologiseException $e) {
+        $this->logger->notice('Issued order @order but could not mint its document address: @reason', [
+          '@order' => $order->id(),
+          '@reason' => $e->getMessage(),
+        ]);
+      }
+
+      $record->save();
     }
     catch (TimologiseException $e) {
       $record->recordFailure($e->getMessage(), !$e->isRetryable())->save();
