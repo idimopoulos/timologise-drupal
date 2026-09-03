@@ -191,13 +191,28 @@ consumes it, and the settings form is built from it.
 ## Build order
 
 1. ~~`GET /api/v1/series` on the API.~~ Done.
-2. Per-store settings: instance URL, key reference, series map, VAT map, defaults.
+2. ~~Per-store settings: instance URL, key reference, series map, VAT map, defaults.~~ Done.
 3. ~~Type resolution as a testable service, with the table above as its test.~~ Done.
 4. ~~The variation-type setting and per-variation override.~~ Done.
 5. ~~The two queue jobs and the checkout-completion subscriber.~~ Done.
 6. ~~The `timologise_invoice` entity and the admin view.~~ Done.
 7. ~~Refunds and credit notes.~~ Done.
 8. ~~Customer-facing ΜΑΡΚ.~~ Done. A link to the document itself still needs the API to expose one.
+
+## Still open
+
+- **`issue_on: payment` is offered but not wired.** The settings form lets a
+  merchant choose it; only the `place` transition is subscribed, so choosing it
+  means nothing is issued at all. Either wire it or take it out of the dropdown
+  — a setting that silently does nothing is worse than one that is missing.
+- **A link to the document itself.** The ΜΑΡΚ is shown on the order; the PDF
+  lives on the instance and the API exposes no address for it.
+- **Nothing has been transmitted to AADE.** Every path here is tested against a
+  mock that answers as the API does. The API itself has never sent a document to
+  a tax authority, which no amount of work in this repository settles.
+- **The mock is an unenforced promise.** Both sides are ours, so an API change
+  has to be mirrored into `timologise_mock_server` deliberately. Nothing fails
+  if it is not.
 
 ## Open questions
 
