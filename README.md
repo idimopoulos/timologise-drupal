@@ -51,6 +51,27 @@ ddev phpstan
 Tests that need the API skip themselves when it has not been provisioned, so the
 rest still run anywhere.
 
+## Configuring it
+
+`/admin/commerce/config/timologise` — add a business, which is one ΑΦΜ on
+timologise.online and the Commerce stores that issue through it. A site with two
+ΑΦΜ has two businesses; two stores under one ΑΦΜ share a single one.
+
+The token is held by the [key](https://www.drupal.org/project/key) module, so it
+never lands in a config export. Issue one with `php artisan api:token` on the
+instance; it is shown once and stored hashed.
+
+The series map is built from the instance itself — the module never names a
+document type when issuing, it names a series and the series carries the type.
+
+Then tell each product variation type whether it sells goods or services, at
+`/admin/commerce/config/product-variation-types`. It is a tax distinction rather
+than a physical one: a downloadable file is a service, a printed book is goods.
+Individual variations can override their type.
+
+`/admin/commerce/timologise/documents` lists what was issued and what could not
+be, worst first.
+
 ## How issuing works
 
 Two calls, and either may be repeated:
@@ -63,3 +84,13 @@ Two calls, and either may be repeated:
 That matters more here than in most integrations: Greek numbering is gapless by
 law, so a double transmission is not untidiness, it is a document number that
 cannot be recovered. The client deliberately offers no method that does both.
+
+The two calls are two queue steps, and the draft id is written to the order's
+record between them. A worker that dies mid-issue resumes against the same
+draft and is answered with the ΜΑΡΚ already assigned.
+
+Which document an order requires is decided by three things: whether the buyer
+gave a ΑΦΜ, where they are billed, and whether anything in the order is goods.
+One document per order whatever it contains — the sales types admit service
+lines and only the service types are restrictive, so a mixed order takes the
+goods family. See PLAN.md for the table.
