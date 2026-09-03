@@ -255,6 +255,100 @@ class OrderIssuerTest extends OrderKernelTestBase {
   }
 
   /**
+   * A refund credits the document rather than correcting it.
+   */
+  public function testRefundIssuesCreditNoteAgainstTheOriginal(): void {
+    $client = $this->mockClient();
+    $client->method('createDraft')->willReturn(['data' => ['id' => 42]]);
+    $client->method('issue')->willReturn(['data' => ['mark' => '400000000000001']]);
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $order = $this->order();
+    $record = $issuer->recordFor($order);
+    $issuer->advance($record);
+
+    $this->instance->setSeriesMap([
+      DocumentType::SALES_INVOICE => 7,
+      DocumentType::CREDIT_NOTE => 8,
+    ])->save();
+
+    // The credit note must name the document it answers, or it is an
+    // unrelated credit note (5.2), which says something different.
+    $credit = $this->mockClient();
+    $credit->expects($this->once())->method('createDraft')
+      ->with($this->callback(fn (array $payload): bool => ($payload['correlated_invoice_id'] ?? NULL) === 42
+        && $payload['series_id'] === 8))
+      ->willReturn(['data' => ['id' => 43]]);
+    $credit->method('issue')->willReturn(['data' => ['mark' => '400000000000009']]);
+
+    $note = $this->container->get('timologise.credit_notes')->credit($order, '40.00');
+
+    $this->assertNotNull($note);
+    $this->assertSame(DocumentType::CREDIT_NOTE, $note->get('document_type')->value);
+    $this->assertSame('400000000000009', $note->getMark());
+  }
+
+  /**
+   * A retail receipt is credited by a retail credit note.
+   */
+  public function testRetailReceiptIsCreditedInKind(): void {
+    $client = $this->mockClient();
+    $client->method('createDraft')->willReturn(['data' => ['id' => 50]]);
+    $client->method('issue')->willReturn(['data' => ['mark' => '400000000000010']]);
+
+    $this->instance->setSeriesMap([
+      DocumentType::RETAIL_RECEIPT => 9,
+      DocumentType::RETAIL_CREDIT_NOTE => 10,
+    ])->save();
+
+    // No billing profile, so no ΑΦΜ: a retail sale.
+    $variation = ProductVariation::create([
+      'type' => 'physical',
+      'sku' => 'retail-thing',
+      'title' => 'Thing',
+      'price' => new Price('50', 'EUR'),
+    ]);
+    $variation->save();
+
+    $item = OrderItem::create([
+      'type' => 'default',
+      'purchased_entity' => $variation,
+      'quantity' => 1,
+      'unit_price' => new Price('50', 'EUR'),
+    ]);
+    $item->save();
+
+    $order = Order::create(['type' => 'default', 'store_id' => $this->store->id()]);
+    $order->save();
+    $order->addItem($item);
+    $order->save();
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($order);
+    $issuer->advance($record);
+
+    $this->assertSame(DocumentType::RETAIL_RECEIPT, $record->get('document_type')->value);
+
+    $note = $this->container->get('timologise.credit_notes')->credit($order, '50.00');
+
+    $this->assertNotNull($note);
+    $this->assertSame(DocumentType::RETAIL_CREDIT_NOTE, $note->get('document_type')->value);
+  }
+
+  /**
+   * Refunding before anything was issued credits nothing.
+   *
+   * That is a cancelled sale rather than a credited one.
+   */
+  public function testRefundWithNothingIssuedCreditsNothing(): void {
+    $this->mockClient();
+
+    $this->assertNull(
+      $this->container->get('timologise.credit_notes')->credit($this->order(), '10.00'),
+    );
+  }
+
+  /**
    * A type nobody mapped cannot be issued, and waiting will not map it.
    */
   public function testUnmappedDocumentTypeFailsPointingAtTheSetting(): void {

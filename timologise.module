@@ -9,9 +9,12 @@ declare(strict_types=1);
 
 use Drupal\commerce_product\Entity\ProductVariationType;
 use Drupal\Core\Entity\EntityFormInterface;
+use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\timologise\Entity\TimologiseInvoice;
 use Drupal\timologise\Service\ProductClassifier;
 
 /**
@@ -118,4 +121,55 @@ function timologise_entity_base_field_info(EntityTypeInterface $entity_type): ar
     ->setDisplayConfigurable('view', TRUE);
 
   return $fields;
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_view() for commerce_order.
+ *
+ * Puts the ΜΑΡΚ on the order, for the customer and the shop alike. It is the
+ * number a Greek buyer is told to keep, and an order page that does not carry
+ * it sends them looking through their email for the PDF.
+ */
+function timologise_commerce_order_view(array &$build, EntityInterface $order, EntityViewDisplayInterface $display, string $view_mode): void {
+  $records = \Drupal::entityTypeManager()->getStorage('timologise_invoice')
+    ->loadByProperties([
+      'order_id' => $order->id(),
+      'state' => TimologiseInvoice::ISSUED,
+    ]);
+
+  if ($records === []) {
+    return;
+  }
+
+  $items = [];
+
+  foreach ($records as $record) {
+    if (!$record instanceof TimologiseInvoice) {
+      continue;
+    }
+
+    $items[] = [
+      '#type' => 'inline_template',
+      // The document type is shown beside the ΜΑΡΚ because an order can carry
+      // several — an invoice and then the credit notes that answered it — and
+      // a bare list of numbers does not say which is which.
+      '#template' => '{{ type }} {{ number }} — ΜΑΡΚ {{ mark }}',
+      '#context' => [
+        'type' => $record->get('document_type')->value,
+        'number' => $record->get('document_number')->value ?? '',
+        'mark' => $record->getMark(),
+      ],
+    ];
+  }
+
+  $build['timologise'] = [
+    '#type' => 'details',
+    '#title' => t('myDATA'),
+    '#open' => TRUE,
+    '#weight' => 50,
+    'documents' => [
+      '#theme' => 'item_list',
+      '#items' => $items,
+    ],
+  ];
 }

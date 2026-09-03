@@ -1,0 +1,7 @@
+entity.timologise_invoice.collection:
+  path: '/admin/commerce/timologise/documents'
+  defaults:
+    _entity_list: timologise_invoice
+    _title: 'myDATA documents'
+  requirements:
+    _permission: 'administer timologise'

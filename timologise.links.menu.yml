@@ -3,3 +3,9 @@ entity.timologise_instance.collection:
   description: 'Which business issues myDATA documents for which store.'
   route_name: entity.timologise_instance.collection
   parent: commerce.configuration
+
+timologise.documents:
+  title: 'myDATA documents'
+  description: 'What was issued for each order, and what could not be.'
+  route_name: entity.timologise_invoice.collection
+  parent: commerce.admin_commerce

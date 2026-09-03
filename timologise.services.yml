@@ -54,3 +54,18 @@ services:
       - '@queue'
     tags:
       - { name: event_subscriber }
+
+  timologise.credit_notes:
+    class: Drupal\timologise\Service\CreditNoteIssuer
+    arguments:
+      - '@entity_type.manager'
+      - '@timologise.instances'
+      - '@timologise.client_factory'
+      - '@logger.channel.timologise'
+
+  timologise.payment_refunded_subscriber:
+    class: Drupal\timologise\EventSubscriber\PaymentRefundedSubscriber
+    arguments:
+      - '@timologise.credit_notes'
+    tags:
+      - { name: event_subscriber }

@@ -195,9 +195,9 @@ consumes it, and the settings form is built from it.
 3. ~~Type resolution as a testable service, with the table above as its test.~~ Done.
 4. ~~The variation-type setting and per-variation override.~~ Done.
 5. ~~The two queue jobs and the checkout-completion subscriber.~~ Done.
-6. ~~The `timologise_invoice` entity~~ and the admin view.
-7. Refunds and credit notes.
-8. Customer-facing ΜΑΡΚ and document link.
+6. ~~The `timologise_invoice` entity and the admin view.~~ Done.
+7. ~~Refunds and credit notes.~~ Done.
+8. ~~Customer-facing ΜΑΡΚ.~~ Done. A link to the document itself still needs the API to expose one.
 
 ## Open questions
 
