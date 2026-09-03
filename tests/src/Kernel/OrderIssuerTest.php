@@ -1,0 +1,272 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\timologise\Kernel;
+
+use Drupal\commerce_order\Entity\Order;
+use Drupal\commerce_order\Entity\OrderItem;
+use Drupal\commerce_price\Price;
+use Drupal\commerce_product\Entity\ProductVariation;
+use Drupal\commerce_product\Entity\ProductVariationType;
+use Drupal\commerce_store\Entity\Store;
+use Drupal\profile\Entity\Profile;
+use Drupal\Tests\commerce_order\Kernel\OrderKernelTestBase;
+use Drupal\timologise\Client\TimologiseClient;
+use Drupal\timologise\Entity\TimologiseInstance;
+use Drupal\timologise\Entity\TimologiseInvoice;
+use Drupal\timologise\Exception\TimologiseException;
+use Drupal\timologise\Service\ClientFactory;
+use Drupal\timologise\Service\DocumentType;
+use PHPUnit\Framework\MockObject\MockObject;
+
+/**
+ * Issuing in two resumable steps.
+ *
+ * The behaviour worth proving is not that a document gets issued — it is that
+ * issuing twice cannot produce two documents. Greek numbering is gapless by
+ * law, so a second transmission spends a number nobody can reuse.
+ *
+ * @group timologise
+ */
+class OrderIssuerTest extends OrderKernelTestBase {
+
+  /**
+   * Modules to install for the test.
+   *
+   * @var string[]
+   */
+  protected static $modules = ['commerce_tax', 'key', 'timologise'];
+
+  /**
+   * The business orders are issued through.
+   *
+   * @var \Drupal\timologise\Entity\TimologiseInstance
+   */
+  protected TimologiseInstance $instance;
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+
+    $this->container->get('commerce_price.currency_importer')->import('EUR');
+    $this->installEntitySchema('timologise_invoice');
+    $this->installConfig(['commerce_tax']);
+
+    ProductVariationType::create([
+      'id' => 'physical',
+      'label' => 'Physical',
+      'orderItemType' => 'default',
+    ])->save();
+
+    $this->instance = TimologiseInstance::create([
+      'id' => 'acme',
+      'label' => 'Acme',
+      'status' => TRUE,
+      'base_url' => 'http://timologise-api:8000',
+      'key' => 'token',
+      'stores' => [$this->store->uuid()],
+      'issue_on' => 'place',
+    ]);
+    $this->instance->setSeriesMap([DocumentType::SALES_INVOICE => 7])->save();
+  }
+
+  /**
+   * A mock client, wired in as the one the issuer will be handed.
+   *
+   * @return \PHPUnit\Framework\MockObject\MockObject
+   *   The client.
+   */
+  protected function mockClient(): MockObject {
+    $client = $this->createMock(TimologiseClient::class);
+
+    $factory = $this->createMock(ClientFactory::class);
+    $factory->method('forInstance')->willReturn($client);
+    $this->container->set('timologise.client_factory', $factory);
+
+    return $client;
+  }
+
+  /**
+   * An order billed to a Greek business, with one goods line.
+   */
+  protected function order(): Order {
+    $profile = Profile::create([
+      'type' => 'customer',
+      'address' => ['country_code' => 'GR'],
+      'tax_number' => ['type' => 'other', 'value' => '094123456'],
+    ]);
+    $profile->save();
+
+    $variation = ProductVariation::create([
+      'type' => 'physical',
+      'sku' => 'thing',
+      'title' => 'Thing',
+      'price' => new Price('100', 'EUR'),
+    ]);
+    $variation->save();
+
+    $item = OrderItem::create([
+      'type' => 'default',
+      'purchased_entity' => $variation,
+      'quantity' => 1,
+      'unit_price' => new Price('100', 'EUR'),
+    ]);
+    $item->save();
+
+    $order = Order::create([
+      'type' => 'default',
+      'store_id' => $this->store->id(),
+      'billing_profile' => $profile,
+    ]);
+    $order->save();
+    $order->addItem($item);
+    $order->save();
+
+    return $order;
+  }
+
+  /**
+   * A record is created against the order, in the resolved type.
+   */
+  public function testRecordIsCreatedForClaimedStore(): void {
+    $record = $this->container->get('timologise.order_issuer')->recordFor($this->order());
+
+    $this->assertInstanceOf(TimologiseInvoice::class, $record);
+    $this->assertSame(TimologiseInvoice::PENDING, $record->getState());
+    $this->assertSame(DocumentType::SALES_INVOICE, $record->get('document_type')->value);
+  }
+
+  /**
+   * A store nobody claims is not an error, and issues nothing.
+   */
+  public function testStoreNoBusinessClaimsIssuesNothing(): void {
+    $other = Store::create([
+      'type' => 'online',
+      'name' => 'Unclaimed',
+      'mail' => 'x@example.gr',
+      'address' => ['country_code' => 'GR'],
+      'default_currency' => 'EUR',
+    ]);
+    $other->save();
+
+    $order = Order::create(['type' => 'default', 'store_id' => $other->id()]);
+    $order->save();
+
+    $this->assertNull($this->container->get('timologise.order_issuer')->recordFor($order));
+  }
+
+  /**
+   * The whole point: two attempts, one document.
+   *
+   * The client counts how many times it is asked to create a draft and to
+   * issue. A second advance() must ask for neither, because the record already
+   * carries a ΜΑΡΚ.
+   */
+  public function testAdvancingTwiceIssuesOneDocument(): void {
+    $client = $this->mockClient();
+    // The expectations are the assertions: exactly one draft, exactly one
+    // transmission, however many times advance() is called.
+    $client->expects($this->once())->method('createDraft')
+      ->willReturn(['data' => ['id' => 42]]);
+    $client->expects($this->once())->method('issue')
+      ->willReturn(['data' => ['id' => 42, 'mark' => '400000000000001', 'number' => 'A-1']]);
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($this->order());
+
+    $issuer->advance($record);
+    $issuer->advance($record);
+
+    $this->assertSame('400000000000001', $record->getMark());
+    $this->assertTrue($record->isIssued());
+  }
+
+  /**
+   * A worker that dies after drafting resumes at issuing.
+   *
+   * It must not create a second draft: the first one already holds a number's
+   * worth of intent, and starting over would leave a spare draft behind.
+   */
+  public function testAdvancingResumesFromAnExistingDraft(): void {
+    $client = $this->mockClient();
+    // An existing draft must be reused: starting over would leave a spare
+    // draft behind and lose the id that makes the retry safe.
+    $client->expects($this->never())->method('createDraft');
+    $client->expects($this->once())->method('issue')
+      ->with(99)
+      ->willReturn(['data' => ['mark' => '400000000000002']]);
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($this->order());
+    // As if the worker had died here.
+    $record->recordDraft(99)->save();
+
+    $issuer->advance($record);
+
+    $this->assertSame('400000000000002', $record->getMark());
+  }
+
+  /**
+   * A retryable refusal is rethrown so the queue holds the item.
+   */
+  public function testRetryableFailureIsRethrownAndKeepsTheDraft(): void {
+    $client = $this->mockClient();
+    $client->method('createDraft')->willReturn(['data' => ['id' => 7]]);
+    $client->method('issue')->willThrowException(
+      new TimologiseException('Still transmitting.', 'issue_in_progress', 409),
+    );
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($this->order());
+
+    try {
+      $issuer->advance($record);
+      $this->fail('A retryable refusal should be rethrown.');
+    }
+    catch (TimologiseException $e) {
+      $this->assertTrue($e->isRetryable());
+    }
+
+    // The draft survives, so the retry resumes rather than starting over.
+    $this->assertSame(7, $record->getDraftId());
+    $this->assertSame(TimologiseInvoice::DRAFTED, $record->getState());
+    $this->assertStringContainsString('Still transmitting', (string) $record->get('failure')->value);
+  }
+
+  /**
+   * A terminal refusal is recorded, not rethrown: retrying changes nothing.
+   */
+  public function testTerminalFailureIsRecordedRatherThanRetried(): void {
+    $client = $this->mockClient();
+    $client->method('createDraft')->willThrowException(
+      new TimologiseException('The document cannot be issued as it stands.', 'not_issuable', 422),
+    );
+    $client->expects($this->never())->method('issue');
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($this->order());
+    $issuer->advance($record);
+
+    $this->assertSame(TimologiseInvoice::FAILED, $record->getState());
+    $this->assertNull($record->getDraftId());
+  }
+
+  /**
+   * A type nobody mapped cannot be issued, and waiting will not map it.
+   */
+  public function testUnmappedDocumentTypeFailsPointingAtTheSetting(): void {
+    $this->instance->setSeriesMap([])->save();
+    $this->mockClient();
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($this->order());
+    $issuer->advance($record);
+
+    $this->assertSame(TimologiseInvoice::FAILED, $record->getState());
+    $this->assertStringContainsString('No series is mapped', (string) $record->get('failure')->value);
+  }
+
+}

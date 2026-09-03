@@ -194,8 +194,8 @@ consumes it, and the settings form is built from it.
 2. Per-store settings: instance URL, key reference, series map, VAT map, defaults.
 3. ~~Type resolution as a testable service, with the table above as its test.~~ Done.
 4. ~~The variation-type setting and per-variation override.~~ Done.
-5. The two queue jobs and the checkout-completion subscriber.
-6. The `timologise_invoice` entity and the admin view.
+5. ~~The two queue jobs and the checkout-completion subscriber.~~ Done.
+6. ~~The `timologise_invoice` entity~~ and the admin view.
 7. Refunds and credit notes.
 8. Customer-facing ΜΑΡΚ and document link.
 

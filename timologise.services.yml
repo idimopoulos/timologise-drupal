@@ -30,3 +30,27 @@ services:
     arguments:
       - '@timologise.eu_territory'
       - '@timologise.product_classifier'
+
+  timologise.payloads:
+    class: Drupal\timologise\Service\OrderPayloadBuilder
+    arguments:
+      - '@timologise.product_classifier'
+
+  timologise.order_issuer:
+    class: Drupal\timologise\Service\OrderIssuer
+    arguments:
+      - '@entity_type.manager'
+      - '@timologise.instances'
+      - '@timologise.client_factory'
+      - '@timologise.document_type'
+      - '@timologise.payloads'
+      - '@logger.channel.timologise'
+
+  timologise.order_placed_subscriber:
+    class: Drupal\timologise\EventSubscriber\OrderPlacedSubscriber
+    arguments:
+      - '@timologise.order_issuer'
+      - '@timologise.instances'
+      - '@queue'
+    tags:
+      - { name: event_subscriber }
