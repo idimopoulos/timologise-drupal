@@ -69,3 +69,8 @@ services:
       - '@timologise.credit_notes'
     tags:
       - { name: event_subscriber }
+
+  timologise.tax_rates:
+    class: Drupal\timologise\Service\TaxRateRepository
+    arguments:
+      - '@entity_type.manager'

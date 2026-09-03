@@ -234,6 +234,29 @@ class TimologiseInstance extends ConfigEntityBase {
   }
 
   /**
+   * Replaces the tax-rate-to-VAT-category mapping.
+   *
+   * @param array $map
+   *   Tax rate id => myDATA VAT category.
+   *
+   * @return $this
+   *   This instance.
+   */
+  public function setVatCategories(array $map): static {
+    $rows = [];
+
+    foreach ($map as $rate => $category) {
+      if ((int) $category > 0) {
+        $rows[] = ['rate' => (string) $rate, 'vat_category' => (int) $category];
+      }
+    }
+
+    $this->vat_categories = $rows;
+
+    return $this;
+  }
+
+  /**
    * The fallback income classification.
    *
    * @return array

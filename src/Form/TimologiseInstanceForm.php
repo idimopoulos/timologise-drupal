@@ -10,6 +10,8 @@ use Drupal\timologise\Entity\TimologiseInstance;
 use Drupal\timologise\Exception\TimologiseException;
 use Drupal\timologise\Service\ClientFactory;
 use Drupal\timologise\Service\InstanceRepository;
+use Drupal\timologise\Service\TaxRateRepository;
+use Drupal\timologise\Service\VatCategories;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
@@ -25,6 +27,7 @@ class TimologiseInstanceForm extends EntityForm {
   public function __construct(
     protected ClientFactory $clientFactory,
     protected InstanceRepository $instances,
+    protected TaxRateRepository $taxRates,
   ) {}
 
   /**
@@ -34,6 +37,7 @@ class TimologiseInstanceForm extends EntityForm {
     $form = new static(
       $container->get('timologise.client_factory'),
       $container->get('timologise.instances'),
+      $container->get('timologise.tax_rates'),
     );
 
     // Set rather than promoted: EntityForm already declares this property, and
@@ -119,6 +123,15 @@ class TimologiseInstanceForm extends EntityForm {
 
     $form['series']['map'] = $this->seriesMap($instance);
 
+    $form['vat'] = [
+      '#type' => 'details',
+      '#title' => $this->t('Which tax rate is which VAT category'),
+      '#open' => TRUE,
+      '#description' => $this->t('AADE reads a category number, Commerce charges a percentage. A rate left unmapped stops the order rather than being guessed at — a wrong VAT category is a wrong return, and the document cannot be corrected afterwards.'),
+    ];
+
+    $form['vat']['map'] = $this->vatMap($instance);
+
     $form['timeout'] = [
       '#type' => 'number',
       '#title' => $this->t('Timeout (seconds)'),
@@ -182,6 +195,53 @@ class TimologiseInstanceForm extends EntityForm {
           : $this->t('Do not issue this type'),
         '#default_value' => $saved[$type] ?? NULL,
         '#disabled' => $options === [],
+      ];
+    }
+
+    return $map;
+  }
+
+  /**
+   * Which Commerce tax rate stands for which myDATA VAT category.
+   *
+   * Preselected from the percentage where one matches — 24% is almost certainly
+   * category 1 — but never saved without somebody looking. A guess accepted
+   * silently is a wrong return.
+   *
+   * @param \Drupal\timologise\Entity\TimologiseInstance $instance
+   *   The business being configured.
+   *
+   * @return array
+   *   A form element.
+   */
+  protected function vatMap(TimologiseInstance $instance): array {
+    $rates = $this->taxRates->all();
+
+    if ($rates === []) {
+      return [
+        '#type' => 'item',
+        '#markup' => $this->t('No tax rates are configured. Set up a tax type in Commerce first, or every line will be refused.'),
+      ];
+    }
+
+    $map = ['#tree' => TRUE];
+    $saved = $instance->getVatCategories();
+    $options = VatCategories::all();
+
+    foreach ($rates as $id => $label) {
+      $suggested = NULL;
+      $percentage = $this->taxRates->percentageOf($id);
+
+      if ($percentage !== NULL) {
+        $suggested = VatCategories::forPercentage($percentage);
+      }
+
+      $map[$id] = [
+        '#type' => 'select',
+        '#title' => $label,
+        '#options' => $options,
+        '#empty_option' => $this->t('Not mapped — orders using this rate will not be issued'),
+        '#default_value' => $saved[$id] ?? $suggested,
       ];
     }
 
@@ -279,6 +339,7 @@ class TimologiseInstanceForm extends EntityForm {
 
     $instance->set('stores', array_values(array_filter((array) $form_state->getValue('stores'))));
     $instance->setSeriesMap((array) ($form_state->getValue(['series', 'map']) ?: []));
+    $instance->setVatCategories((array) ($form_state->getValue(['vat', 'map']) ?: []));
 
     $status = $instance->save();
 

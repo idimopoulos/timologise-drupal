@@ -8,6 +8,7 @@ use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\commerce_order\Entity\OrderItemInterface;
 use Drupal\profile\Entity\ProfileInterface;
 use Drupal\timologise\Entity\TimologiseInstance;
+use Drupal\timologise\Exception\UnmappedTaxRate;
 
 /**
  * Turns a Commerce order into the draft the API expects.
@@ -20,12 +21,9 @@ use Drupal\timologise\Entity\TimologiseInstance;
 class OrderPayloadBuilder {
 
   /**
-   * The myDATA VAT category for a rate nobody mapped.
-   *
-   * There is none: guessing produces a wrong return rather than a wrong
-   * screen, so an unmapped rate stops the order instead.
+   * The category for a line that carries no VAT.
    */
-  public const UNMAPPED = 0;
+  public const NO_VAT = 7;
 
   public function __construct(protected ProductClassifier $classifier) {}
 
@@ -142,8 +140,9 @@ class OrderPayloadBuilder {
    */
   protected function vatCategory(OrderItemInterface $item, TimologiseInstance $instance): int {
     $map = $instance->getVatCategories();
+    $adjustments = $item->getAdjustments(['tax']);
 
-    foreach ($item->getAdjustments(['tax']) as $adjustment) {
+    foreach ($adjustments as $adjustment) {
       $rate = (string) $adjustment->getSourceId();
 
       if (isset($map[$rate])) {
@@ -151,7 +150,20 @@ class OrderPayloadBuilder {
       }
     }
 
-    return self::UNMAPPED;
+    // A line carrying no tax at all is category 7, "άνευ ΦΠΑ 0%". That is a
+    // statement rather than an absence: an intra-community supply is exempt,
+    // and saying so is what the document is for.
+    if ($adjustments === []) {
+      return self::NO_VAT;
+    }
+
+    // A rate the merchant has not mapped must never be guessed. Guessing wrong
+    // produces a VAT return that is wrong, on a document that cannot be
+    // corrected — only credited. Stopping the order is the cheaper failure.
+    throw new UnmappedTaxRate(sprintf(
+      'No myDATA VAT category is mapped for tax rate [%s]. Map it before this order can be issued.',
+      (string) $adjustments[0]->getSourceId(),
+    ));
   }
 
 }

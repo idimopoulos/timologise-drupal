@@ -122,6 +122,8 @@ class OrderIssuer {
 
     try {
       if ($record->getDraftId() === NULL) {
+        // Built before anything is sent, so a rate nobody mapped stops the
+        // order here rather than after a draft exists at the API.
         $draft = $client->createDraft($this->payloads->build($order, $instance, $series));
         // Saved immediately, before anything is transmitted. This is the whole
         // reason a later retry cannot produce a second document.

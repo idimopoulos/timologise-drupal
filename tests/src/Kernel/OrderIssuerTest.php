@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\timologise\Kernel;
 
+use Drupal\commerce_order\Adjustment;
 use Drupal\commerce_order\Entity\Order;
 use Drupal\commerce_order\Entity\OrderItem;
 use Drupal\commerce_price\Price;
@@ -252,6 +253,69 @@ class OrderIssuerTest extends OrderKernelTestBase {
 
     $this->assertSame(TimologiseInvoice::FAILED, $record->getState());
     $this->assertNull($record->getDraftId());
+  }
+
+  /**
+   * A tax rate nobody mapped stops the order instead of being guessed at.
+   *
+   * A wrong VAT category is a wrong return, on a document that can only be
+   * credited afterwards — so the cheaper failure is not issuing at all.
+   */
+  public function testUnmappedTaxRateStopsTheOrderBeforeAnythingIsSent(): void {
+    $client = $this->mockClient();
+    // Nothing may reach the API: the payload cannot be built.
+    $client->expects($this->never())->method('createDraft');
+    $client->expects($this->never())->method('issue');
+
+    $order = $this->order();
+    $item = $order->getItems()[0];
+    $item->addAdjustment(new Adjustment([
+      'type' => 'tax',
+      'label' => 'VAT',
+      'amount' => new Price('24', 'EUR'),
+      'source_id' => 'gr_vat|standard',
+    ]));
+    $item->save();
+
+    $issuer = $this->container->get('timologise.order_issuer');
+    $record = $issuer->recordFor($order);
+    $issuer->advance($record);
+
+    $this->assertSame(TimologiseInvoice::FAILED, $record->getState());
+    $this->assertNull($record->getDraftId(), 'Nothing may exist at the API.');
+    $this->assertStringContainsString('gr_vat|standard', (string) $record->get('failure')->value);
+    $this->assertStringContainsString('Map it', (string) $record->get('failure')->value);
+  }
+
+  /**
+   * A mapped rate carries its category onto the line.
+   */
+  public function testMappedTaxRateBecomesItsVatCategory(): void {
+    $this->instance->setVatCategories(['gr_vat|standard' => 1])->save();
+
+    $order = $this->order();
+    $item = $order->getItems()[0];
+    $item->addAdjustment(new Adjustment([
+      'type' => 'tax',
+      'label' => 'VAT',
+      'amount' => new Price('24', 'EUR'),
+      'source_id' => 'gr_vat|standard',
+    ]));
+    $item->save();
+
+    $payload = $this->container->get('timologise.payloads')->build($order, $this->instance, 7);
+
+    $this->assertSame(1, $payload['lines'][0]['vat_category']);
+  }
+
+  /**
+   * A line with no tax at all is 0%, which is a statement rather than a gap.
+   */
+  public function testLineWithNoTaxIsZeroRated(): void {
+    $payload = $this->container->get('timologise.payloads')
+      ->build($this->order(), $this->instance, 7);
+
+    $this->assertSame(7, $payload['lines'][0]['vat_category']);
   }
 
   /**
