@@ -16,3 +16,17 @@ services:
     class: Drupal\timologise\Service\InstanceRepository
     arguments:
       - '@entity_type.manager'
+
+  timologise.eu_territory:
+    class: Drupal\timologise\Service\EuVatTerritory
+
+  timologise.product_classifier:
+    class: Drupal\timologise\Service\ProductClassifier
+    arguments:
+      - '@entity_type.manager'
+
+  timologise.document_type:
+    class: Drupal\timologise\Service\DocumentTypeResolver
+    arguments:
+      - '@timologise.eu_territory'
+      - '@timologise.product_classifier'

@@ -62,3 +62,14 @@ timologise.instance.*:
     timeout:
       type: integer
       label: 'Request timeout in seconds'
+
+# Whether a variation type sells goods or services. Not derivable — it is a tax
+# distinction rather than a physical one, so a downloadable file is a service
+# and a printed book is goods — and it decides which document an order takes.
+commerce_product.commerce_product_variation_type.*.third_party.timologise:
+  type: mapping
+  label: 'Timologise'
+  mapping:
+    nature:
+      type: string
+      label: 'Whether this variation type sells goods or services'

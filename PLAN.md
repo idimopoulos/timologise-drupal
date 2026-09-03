@@ -192,8 +192,8 @@ consumes it, and the settings form is built from it.
 
 1. ~~`GET /api/v1/series` on the API.~~ Done.
 2. Per-store settings: instance URL, key reference, series map, VAT map, defaults.
-3. Type resolution as a testable service, with the table above as its test.
-4. The variation-type setting and per-variation override.
+3. ~~Type resolution as a testable service, with the table above as its test.~~ Done.
+4. The variation-type setting (a UI for it; the setting itself is read already) and per-variation override.
 5. The two queue jobs and the checkout-completion subscriber.
 6. The `timologise_invoice` entity and the admin view.
 7. Refunds and credit notes.
