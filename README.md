@@ -16,12 +16,26 @@ ddev symlink-project    # link this module into web/modules/custom
 `ddev poser` installs Drupal Commerce because the module integrates with it and
 the tests need it — see `require-dev` in composer.json.
 
-## The bundled API instance
+## Tests need no instance
 
-The module talks to an HTTP API, and an HTTP API is the one thing a mock cannot
-tell you the truth about. So the tests get a real one: `.ddev/docker-compose.timologise.yaml`
-builds timologise.online from its own Dockerfile and runs it beside Drupal,
-reachable as `http://timologise-api:8000`.
+`timologise_mock_server` answers the API from within Drupal, on the site's own
+routes. The tests point the client at it and get a real HTTP round trip — the
+client, its headers and its error handling are all genuinely exercised — with
+nothing to raise and nothing to provision.
+
+```bash
+ddev phpunit tests/src
+```
+
+### The contract test
+
+A mock encodes our understanding of the contract and cannot notice when the
+contract moves. `TimologiseClientTest` checks that understanding against a real
+instance, and **skips unless one is provisioned**, so it costs nothing until you
+want the answer. Worth running before a release and after any API change.
+
+`.ddev/docker-compose.timologise.yaml` builds timologise.online from its own
+Dockerfile and runs it beside Drupal, reachable as `http://timologise-api:8000`.
 
 ```bash
 ddev timologise-provision

@@ -9,14 +9,20 @@ use Drupal\timologise\Exception\TimologiseException;
 use Drupal\Tests\BrowserTestBase;
 
 /**
- * Exercises the client against a real timologise.online instance.
+ * The contract test: is the real API still what we think it is?
  *
- * Deliberately not a mock. The thing worth proving is that the two-stage issue
- * flow, the token auth and the error codes behave as documented — and a mock
- * proves only that we agree with ourselves. `ddev timologise-provision` raises
- * the instance and mints the token this reads.
+ * MockServerClientTest covers the same ground in seconds, against a mock served
+ * by Drupal, and is what runs everywhere. This one exists because that mock
+ * encodes our *understanding* of the contract and cannot notice when the
+ * contract moves. It skips unless an instance has been provisioned, so it costs
+ * nothing until somebody wants the answer.
+ *
+ *   ddev timologise-provision && ddev phpunit tests/src/Functional
+ *
+ * Worth running before a release, and after any change to the API.
  *
  * @group timologise
+ * @group timologise_contract
  */
 class TimologiseClientTest extends BrowserTestBase {
 

@@ -1,0 +1,5 @@
+services:
+  timologise_mock_server.server:
+    class: Drupal\timologise_mock_server\Service\MockServer
+    arguments:
+      - '@state'

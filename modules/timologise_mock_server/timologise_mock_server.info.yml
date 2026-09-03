@@ -1,0 +1,7 @@
+name: Timologise mock server
+type: module
+description: 'Answers the timologise.online API from within Drupal, so tests need no instance.'
+package: Testing
+core_version_requirement: ^10.3 || ^11
+dependencies:
+  - timologise:timologise

@@ -1,0 +1,58 @@
+# The real API's surface, endpoint by endpoint. Spelled out rather than caught
+# by one wildcard so that this file says what the mock actually answers — and
+# because a route parameter does not match a slash, which a catch-all needs.
+#
+# Access is deliberately open on all of them: this stands in for a third-party
+# server, which has no notion of a Drupal session, and the bearer token decides
+# as it does on the real API. This module is for testing and must never be
+# installed on a production site.
+timologise_mock_server.series:
+  path: '/timologise-mock/api/v1/series'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::series'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+
+timologise_mock_server.customers:
+  path: '/timologise-mock/api/v1/customers'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::customers'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+
+timologise_mock_server.invoices:
+  path: '/timologise-mock/api/v1/invoices'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::invoices'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+
+timologise_mock_server.invoice:
+  path: '/timologise-mock/api/v1/invoices/{id}'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::show'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+
+timologise_mock_server.issue:
+  path: '/timologise-mock/api/v1/invoices/{id}/issue'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::issue'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+
+timologise_mock_server.send:
+  path: '/timologise-mock/api/v1/invoices/{id}/send'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::send'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
