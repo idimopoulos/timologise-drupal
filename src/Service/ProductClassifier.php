@@ -93,6 +93,16 @@ class ProductClassifier {
       return self::GOODS;
     }
 
+    // The variation's own answer wins where it gives one. Almost always empty:
+    // the type is where a shop sets this once.
+    if ($purchased->hasField('timologise_nature')) {
+      $override = $purchased->get('timologise_nature')->value;
+
+      if ($override === self::SERVICES || $override === self::GOODS) {
+        return $override;
+      }
+    }
+
     $type = $this->entityTypeManager
       ->getStorage('commerce_product_variation_type')
       ->load($purchased->bundle());

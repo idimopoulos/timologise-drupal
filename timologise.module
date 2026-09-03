@@ -1,0 +1,121 @@
+<?php
+
+/**
+ * @file
+ * Hooks for the Timologise module.
+ */
+
+declare(strict_types=1);
+
+use Drupal\commerce_product\Entity\ProductVariationType;
+use Drupal\Core\Entity\EntityFormInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Field\BaseFieldDefinition;
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\timologise\Service\ProductClassifier;
+
+/**
+ * Implements hook_form_FORM_ID_alter() for commerce_product_variation_type_form.
+ *
+ * Whether a variation type sells goods or services decides which document its
+ * orders take, and nothing else in Commerce can answer it: the distinction is a
+ * tax one rather than a physical one, so a downloadable file is a service and a
+ * printed book is goods.
+ *
+ * Asked on the type rather than on each product because most shops have types
+ * that are cleanly one or the other, and would otherwise be setting the same
+ * value on every product they ever create.
+ */
+function timologise_form_commerce_product_variation_type_form_alter(array &$form, FormStateInterface $form_state): void {
+  $formObject = $form_state->getFormObject();
+
+  // Narrowed rather than assumed: getFormObject() is typed as the bare form
+  // interface, and only an entity form carries the type being edited.
+  if (!$formObject instanceof EntityFormInterface) {
+    return;
+  }
+
+  $type = $formObject->getEntity();
+
+  if (!$type instanceof ProductVariationType) {
+    return;
+  }
+
+  $form['timologise'] = [
+    '#type' => 'details',
+    '#title' => t('Greek myDATA'),
+    '#open' => TRUE,
+    '#weight' => 10,
+  ];
+
+  $form['timologise']['nature'] = [
+    '#type' => 'radios',
+    '#title' => t('This type sells'),
+    '#options' => [
+      ProductClassifier::GOODS => t('Goods'),
+      ProductClassifier::SERVICES => t('Services'),
+    ],
+    '#default_value' => $type->getThirdPartySetting('timologise', 'nature', ProductClassifier::GOODS),
+    '#description' => t('A tax distinction rather than a physical one: a downloadable file is a service, a printed book is goods. An order containing any goods is invoiced as goods, because that document type carries service lines too.'),
+  ];
+
+  $form['actions']['submit']['#submit'][] = 'timologise_product_variation_type_form_submit';
+}
+
+/**
+ * Saves the goods-or-services setting on a product variation type.
+ *
+ * @param array $form
+ *   The form structure.
+ * @param \Drupal\Core\Form\FormStateInterface $form_state
+ *   The form state.
+ */
+function timologise_product_variation_type_form_submit(array $form, FormStateInterface $form_state): void {
+  $formObject = $form_state->getFormObject();
+
+  if (!$formObject instanceof EntityFormInterface) {
+    return;
+  }
+
+  $type = $formObject->getEntity();
+
+  if (!$type instanceof ProductVariationType) {
+    return;
+  }
+
+  $type->setThirdPartySetting(
+    'timologise',
+    'nature',
+    (string) $form_state->getValue('nature'),
+  );
+  $type->save();
+}
+
+/**
+ * Implements hook_entity_base_field_info().
+ *
+ * The per-variation escape hatch. Almost always empty — the type's setting is
+ * the answer — but a shop with one service among its goods should not need a
+ * whole variation type for it.
+ */
+function timologise_entity_base_field_info(EntityTypeInterface $entity_type): array {
+  if ($entity_type->id() !== 'commerce_product_variation') {
+    return [];
+  }
+
+  $fields['timologise_nature'] = BaseFieldDefinition::create('list_string')
+    ->setLabel(t('Goods or services'))
+    ->setDescription(t('Overrides what this variation type sells. Leave empty to follow the type.'))
+    ->setSetting('allowed_values', [
+      ProductClassifier::GOODS => 'Goods',
+      ProductClassifier::SERVICES => 'Services',
+    ])
+    ->setDisplayOptions('form', [
+      'type' => 'options_select',
+      'weight' => 90,
+    ])
+    ->setDisplayConfigurable('form', TRUE)
+    ->setDisplayConfigurable('view', TRUE);
+
+  return $fields;
+}

@@ -193,6 +193,63 @@ class DocumentTypeFromOrderTest extends OrderKernelTestBase {
   }
 
   /**
+   * A variation may override what its type says.
+   *
+   * The escape hatch for one service among a shop's goods, which should not
+   * need a whole variation type of its own.
+   */
+  public function testVariationOverridesItsTypesNature(): void {
+    $this->variationType('physical', 'goods');
+
+    $profile = Profile::create([
+      'type' => 'customer',
+      'address' => ['country_code' => 'GR'],
+      'tax_number' => ['type' => 'other', 'value' => '094123456'],
+    ]);
+    $profile->save();
+
+    $variation = ProductVariation::create([
+      'type' => 'physical',
+      'sku' => 'consultancy',
+      'title' => 'Consultancy',
+      'price' => new Price('100', 'EUR'),
+      // A service sold under a goods type.
+      'timologise_nature' => 'services',
+    ]);
+    $variation->save();
+
+    $item = OrderItem::create([
+      'type' => 'default',
+      'purchased_entity' => $variation,
+      'quantity' => 1,
+      'unit_price' => new Price('100', 'EUR'),
+    ]);
+    $item->save();
+
+    $order = Order::create(['type' => 'default', 'store_id' => 1, 'billing_profile' => $profile]);
+    $order->save();
+    $order->addItem($item);
+    $order->save();
+
+    $this->assertSame(
+      DocumentType::SERVICE_INVOICE,
+      $this->resolve($order),
+      'The variation says services even though its type says goods.',
+    );
+  }
+
+  /**
+   * An empty override falls through to the type.
+   */
+  public function testEmptyOverrideFollowsTheType(): void {
+    $this->variationType('download', 'services');
+
+    $order = $this->order('094123456', 'GR', ['download']);
+
+    $this->assertSame(DocumentType::SERVICE_INVOICE, $this->resolve($order));
+  }
+
+  /**
    * Billed abroad is an intra-community supply.
    */
   public function testEuBusinessResolvesToIntraCommunitySupply(): void {
