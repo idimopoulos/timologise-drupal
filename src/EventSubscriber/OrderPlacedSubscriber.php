@@ -8,6 +8,7 @@ use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\Core\Queue\QueueFactory;
 use Drupal\state_machine\Event\WorkflowTransitionEvent;
 use Drupal\timologise\Service\InstanceRepository;
+use Drupal\timologise\Service\IssuePolicy;
 use Drupal\timologise\Service\OrderIssuer;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
@@ -27,6 +28,7 @@ class OrderPlacedSubscriber implements EventSubscriberInterface {
     protected OrderIssuer $issuer,
     protected InstanceRepository $instances,
     protected QueueFactory $queueFactory,
+    protected IssuePolicy $policy,
   ) {}
 
   /**
@@ -58,8 +60,14 @@ class OrderPlacedSubscriber implements EventSubscriberInterface {
     $store = $order->getStore();
     $instance = $store === NULL ? NULL : $this->instances->forStore($store);
 
-    // No business claims this store, or it issues on a different transition.
-    if ($instance === NULL || $instance->getIssueOn() !== 'place') {
+    if ($instance === NULL) {
+      return;
+    }
+
+    // Bank transfer and cash on delivery leave a real order the moment
+    // checkout completes. A card order does not exist until the money clears,
+    // and is issued by the payment hook instead.
+    if ($this->policy->forOrder($order, $instance->getIssueOn()) !== IssuePolicy::ON_PLACE) {
       return;
     }
 

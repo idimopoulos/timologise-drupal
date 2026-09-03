@@ -30,7 +30,23 @@ decided secrets belong.
 
 ## When a document is issued
 
-**On checkout completion, from a queued job.**
+**On checkout completion, from a queued job — unless the money has not arrived
+yet.**
+
+Which of those applies is a property of how the customer paid, so it is set on
+the **payment gateway**, with the business's setting as the default a new
+gateway inherits.
+
+- **Bank transfer, cash on delivery.** The order is real the moment checkout
+  completes: the supply happens and the document is owed then, whatever the
+  bank does later.
+- **Card, PayPal, any wallet.** There is no order until the money clears.
+  Invoicing one that then fails puts a document at AADE for a sale that never
+  happened, and it can only be credited, never withdrawn.
+
+Anything unrecognised issues at checkout rather than never — a setting nobody
+understands must not mean "issue nothing", which is how a shop finds out a
+month later that it invoiced none of its sales.
 
 Greek law requires the document at the time of supply, which for a shop is the
 moment the order is placed. That is the default, and the settings form says so
@@ -201,10 +217,6 @@ consumes it, and the settings form is built from it.
 
 ## Still open
 
-- **`issue_on: payment` is offered but not wired.** The settings form lets a
-  merchant choose it; only the `place` transition is subscribed, so choosing it
-  means nothing is issued at all. Either wire it or take it out of the dropdown
-  — a setting that silently does nothing is worse than one that is missing.
 - **A link to the document itself.** The ΜΑΡΚ is shown on the order; the PDF
   lives on the instance and the API exposes no address for it.
 - **Nothing has been transmitted to AADE.** Every path here is tested against a

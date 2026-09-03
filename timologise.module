@@ -9,12 +9,16 @@ declare(strict_types=1);
 
 use Drupal\commerce_product\Entity\ProductVariationType;
 use Drupal\Core\Entity\EntityFormInterface;
+use Drupal\commerce_order\Entity\OrderInterface;
+use Drupal\Core\Config\Entity\ThirdPartySettingsInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\timologise\Entity\TimologiseInvoice;
+use Drupal\timologise\Service\IssuePolicy;
 use Drupal\timologise\Service\ProductClassifier;
 
 /**
@@ -172,4 +176,137 @@ function timologise_commerce_order_view(array &$build, EntityInterface $order, E
       '#items' => $items,
     ],
   ];
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for commerce_payment_gateway_form.
+ *
+ * When a document is owed depends on how the customer paid. Bank transfer and
+ * cash on delivery leave a real order at checkout completion; a card order is
+ * not an order until the money clears.
+ */
+function timologise_form_commerce_payment_gateway_form_alter(array &$form, FormStateInterface $form_state): void {
+  $formObject = $form_state->getFormObject();
+
+  if (!$formObject instanceof EntityFormInterface) {
+    return;
+  }
+
+  $gateway = $formObject->getEntity();
+
+  if (!$gateway instanceof ThirdPartySettingsInterface) {
+    return;
+  }
+
+  $form['timologise'] = [
+    '#type' => 'details',
+    '#title' => t('Greek myDATA'),
+    '#open' => TRUE,
+    '#weight' => 20,
+  ];
+
+  $form['timologise']['issue_on'] = [
+    '#type' => 'radios',
+    '#title' => t('Issue the document'),
+    '#options' => [
+      IssuePolicy::ON_PLACE => t('When checkout completes'),
+      IssuePolicy::ON_PAYMENT => t('When the payment completes'),
+    ],
+    '#default_value' => $gateway->getThirdPartySetting('timologise', 'issue_on', IssuePolicy::ON_PLACE),
+    '#description' => t('Greek law wants the document at the time of supply, which for bank transfer or cash on delivery is checkout completion — the order is real whatever the bank does later. For a card or wallet, wait for the payment: invoicing one that then fails puts a document at AADE for a sale that never happened, and it can only be credited, never withdrawn.'),
+  ];
+
+  $form['actions']['submit']['#submit'][] = 'timologise_payment_gateway_form_submit';
+}
+
+/**
+ * Saves when a gateway's orders should be issued.
+ *
+ * @param array $form
+ *   The form structure.
+ * @param \Drupal\Core\Form\FormStateInterface $form_state
+ *   The form state.
+ */
+function timologise_payment_gateway_form_submit(array $form, FormStateInterface $form_state): void {
+  $formObject = $form_state->getFormObject();
+
+  if (!$formObject instanceof EntityFormInterface) {
+    return;
+  }
+
+  $gateway = $formObject->getEntity();
+
+  if (!$gateway instanceof ThirdPartySettingsInterface) {
+    return;
+  }
+
+  $gateway->setThirdPartySetting('timologise', 'issue_on', (string) $form_state->getValue('issue_on'));
+  $gateway->save();
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_insert() for commerce_payment.
+ */
+function timologise_commerce_payment_insert(EntityInterface $payment): void {
+  _timologise_payment_reached_state($payment, NULL);
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_update() for commerce_payment.
+ */
+function timologise_commerce_payment_update(EntityInterface $payment): void {
+  $original = $payment->original ?? NULL;
+  $was = $original !== NULL && method_exists($original, 'getState')
+    ? (string) $original->getState()->getId()
+    : NULL;
+
+  _timologise_payment_reached_state($payment, $was);
+}
+
+/**
+ * Acts on a payment arriving at a state that matters.
+ *
+ * Written against the entity hooks rather than the payment workflow's
+ * transitions, because those transitions do not fire. Commerce says so itself
+ * in commerce_payment.workflows.yml: "Transitions are required by the
+ * state_machine module, but aren't actually used by the payment API." Gateways
+ * set the state directly, so a transition subscriber would be silent code.
+ *
+ * @param \Drupal\Core\Entity\EntityInterface $payment
+ *   The payment.
+ * @param string|null $was
+ *   The state it was in before, or NULL when it has just been created.
+ */
+function _timologise_payment_reached_state(EntityInterface $payment, ?string $was): void {
+  // Narrowed to a fieldable entity before reading fields: the hook is typed
+  // against the bare entity interface, which promises neither.
+  if (!$payment instanceof FieldableEntityInterface || !method_exists($payment, 'getState')) {
+    return;
+  }
+
+  $now = (string) $payment->getState()->getId();
+
+  if ($now === $was) {
+    return;
+  }
+
+  $order = $payment->get('order_id')->entity;
+
+  if (!$order instanceof OrderInterface) {
+    return;
+  }
+
+  if ($now === 'completed') {
+    \Drupal::service('timologise.payment_issuer')->onPaymentCompleted($order);
+
+    return;
+  }
+
+  if (in_array($now, ['refunded', 'partially_refunded'], TRUE)) {
+    $amount = $payment->get('refunded_amount')->number;
+
+    if (is_numeric($amount)) {
+      \Drupal::service('timologise.credit_notes')->credit($order, (string) $amount);
+    }
+  }
 }

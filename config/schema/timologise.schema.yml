@@ -73,3 +73,14 @@ commerce_product.commerce_product_variation_type.*.third_party.timologise:
     nature:
       type: string
       label: 'Whether this variation type sells goods or services'
+
+# When a gateway's orders are owed a document. Bank transfer and cash on
+# delivery leave a real order at checkout completion; a card order is not an
+# order until the money clears.
+commerce_payment.commerce_payment_gateway.*.third_party.timologise:
+  type: mapping
+  label: 'Timologise'
+  mapping:
+    issue_on:
+      type: string
+      label: 'When to issue this gateway''s documents'
