@@ -2,6 +2,7 @@ name: Timologise
 type: module
 description: 'Issues Greek myDATA documents for Commerce orders through timologise.online.'
 package: Commerce
+version: 0.1.0-alpha1
 core_version_requirement: ^10.3 || ^11
 dependencies:
   - commerce:commerce_order
