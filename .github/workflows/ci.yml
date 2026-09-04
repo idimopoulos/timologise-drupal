@@ -1,0 +1,56 @@
+# The same commands the README gives a developer, run by a machine.
+#
+# ddev in CI rather than a hand-built Drupal-and-MariaDB matrix: the module is
+# developed entirely in ddev, poser and symlink-project are how the site gets
+# built, and a second copy of that here would be the copy that quietly stops
+# matching. What passes here is what passes locally.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up ddev
+        uses: ddev/github-action-setup-ddev@v1
+        with:
+          autostart: false
+
+      # poser has to run before the project can be symlinked, and the
+      # post-start hook does the symlinking once vendor/ exists -- so start,
+      # build, and start again rather than fighting the ordering.
+      - name: Start
+        run: ddev start
+
+      - name: Build the site
+        run: |
+          ddev poser
+          ddev symlink-project
+
+      # The functional tests install Drupal themselves against SIMPLETEST_DB,
+      # which ddev already puts in the web container's environment.
+      - name: Tests
+        run: ddev phpunit tests/src
+
+      - name: Coding standards
+        run: ddev phpcs
+
+      - name: Static analysis
+        run: ddev phpstan

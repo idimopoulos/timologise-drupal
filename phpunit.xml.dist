@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  The bundled timologise.online instance is reached by service name on the ddev
-  network. Tests skip rather than fail when it has not been provisioned, so the
-  unit tests still run anywhere.
+  Nothing here needs an instance. timologise_mock_server answers the API from
+  within Drupal, on the site's own routes, so the client makes a real HTTP round
+  trip against something that behaves as the API does.
 -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" colors="true">
-  <php>
-    <env name="TIMOLOGISE_BASE_URL" value="http://timologise-api:8000"/>
-  </php>
   <testsuites>
     <testsuite name="timologise">
       <directory>tests/src</directory>
