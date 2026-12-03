@@ -77,10 +77,21 @@ class MockServerClientTest extends BrowserTestBase {
    *   The payload.
    */
   protected function payload(): array {
+    // A retail receipt (series 3), which names no counterparty; its line
+    // carries the unit and VAT category the instance requires. The issue_date
+    // is ignored, as the instance ignores it.
     return [
-      'series_id' => 1,
+      'series_id' => 3,
       'issue_date' => date('Y-m-d'),
-      'lines' => [['description' => 'Thing', 'quantity' => '1', 'unit_price' => '100']],
+      'lines' => [
+        [
+          'description' => 'Thing',
+          'quantity' => '1',
+          'measurement_unit' => 1,
+          'unit_price' => '100',
+          'vat_category' => 1,
+        ],
+      ],
     ];
   }
 
