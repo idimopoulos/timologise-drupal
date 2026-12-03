@@ -5,235 +5,169 @@ document to issue.
 
 ## The shape
 
-Commerce owns the order. This module owns one question — *what document does
-Greek law require for this order, and has it been issued?* — and answers it by
-calling timologise.online, which owns everything about AADE.
+Commerce owns the order. timologise.online owns everything about AADE: it
+numbers, validates, transmits and archives the document. The protocol between
+them is the shared library **timologise/php-client** (COSMOS-1826): the
+client, the error codes, the issuing state machine (`DocumentIssuer`,
+`DocumentDriver`), document types and VAT categories. The WordPress plugin and
+journal9 use the same library, and all three test against its `FakeApi`.
 
-Nothing about myDATA leaks into Commerce's own entities. The module reads an
-order and writes back a record of what was issued for it.
+This module is the Drupal half (COSMOS-1819): the business's configuration, the
+key, the record of what was issued for each order (`timologise_invoice`, the
+library's `DocumentStore`), the queue and cron, the admin screens, and the
+service a site calls.
 
-## Settings live on the store
+## Settings live on a business
 
-Not on the site. A Commerce store is potentially a different ΑΦΜ, and on the API
-a business is a tenant reached with its own token — so a second store is a
-second tenant, not a second configuration of the first.
-
-Per store: the instance URL, the token, the series map, the VAT map and the
-classification defaults. A site with one store, which is nearly all of them,
-fills this in once and never thinks about it again.
+A `timologise_instance` config entity is one ΑΦΜ on timologise.online — a
+tenant with its own token and series — and the Commerce stores that issue
+through it. One central configuration; no per-journal clients.
 
 **The token is held by [`key`](https://www.drupal.org/project/key)**, a hard
-dependency. Stored in configuration it would be in every config export, every
-database dump and every screenshot of the settings form. The module stores the
-name of a key, and the key module stores the secret wherever that site has
-decided secrets belong.
+dependency. Stored in configuration it would be in every config export,
+database dump and screenshot of the settings form.
 
 ## When a document is issued
 
-**On checkout completion, from a queued job — unless the money has not arrived
-yet.**
+**The site decides.** journal9 issues at the transaction — checkout
+completion for bank transfer, which the tax service requires (2026-12-03), and
+payment for the card gateway — and calls `issueFor()` itself, with the
+business's *Issue automatically* off.
 
-Which of those applies is a property of how the customer paid, so it is set on
-the **payment gateway**, with the business's setting as the default a new
-gateway inherits.
+With it on, the module does it: at checkout completion, or when a payment
+completes for a gateway set to wait for the money (the gateway's own
+setting). A full refund queues the credit note.
 
-- **Bank transfer, cash on delivery.** The order is real the moment checkout
-  completes: the supply happens and the document is owed then, whatever the
-  bank does later.
-- **Card, PayPal, any wallet.** There is no order until the money clears.
-  Invoicing one that then fails puts a document at AADE for a sale that never
-  happened, and it can only be credited, never withdrawn.
+Nothing is sent in the request that asks. AADE is somebody else's server: an
+order must never fail to complete because a tax authority was unreachable.
 
-Anything unrecognised issues at checkout rather than never — a setting nobody
-understands must not mean "issue nothing", which is how a shop finds out a
-month later that it invoiced none of its sales.
+## The protocol, from the library
 
-Greek law requires the document at the time of supply, which for a shop is the
-moment the order is placed. That is the default, and the settings form says so
-rather than presenting it as a preference: a shop that moves it to a payment
-transition should know it is making a decision about compliance, not about
-convenience.
+1. **Draft** under an external reference (`drupal:<business>:order-<id>`). No
+   number is taken. A create whose answer was lost is answered with the same
+   draft next time, because the reference is its identity.
+2. **Save the draft id** on the record before anything else.
+3. **Issue.** Then the document's state decides the next call, never the
+   message: held → collect, never resend; transmission failed → retransmit,
+   never issue again; series busy, 429, 5xx, unreachable → wait.
+4. **Read the details**: QR URL, UID, authentication code, and the link
+   (`link()`, the same address every time) and PDF URL.
 
-The work is queued because AADE is somebody else's server, occasionally slow and
-occasionally down. A customer who has paid must not be watching a spinner while
-we find that out, and an order must never fail to complete because a tax
-authority was unreachable.
+## Retries
 
-## Two calls, two queue steps
+Kept on the record, not in the queue: `next_attempt`, `attempts`, `queued`.
+Cron queues what is due; the worker runs one step and schedules the next.
 
-The API splits issuing deliberately, and the module leans on it:
+- 1, 5, 15, 30 minutes, then hourly; the instance's Retry-After when it gave one.
+- 50 attempts (about two days), then it stops and needs attention.
+- A refusal on the business's side (no licence, provider not authorised,
+  issuer profile incomplete, bad key) consumed nothing, so it is retried — but
+  only three in a row (the library's `blockedLimit`), then Failed.
+- A refused document (handed back), a correctable one, a missing series, a
+  setting the instance would refuse: Failed at once, needs attention.
+- Retry (admin list, or `retry()`) once somebody fixed it: the same draft is
+  issued again, which picks up a correction made on timologise.online.
 
-1. **Create the draft.** No number is taken and nothing reaches AADE. The
-   returned id is written against the order immediately.
-2. **Issue that draft.** Names a document that already exists.
+## Which document: the minimum cutover
 
-A worker that dies between the steps resumes at step two. A worker that dies
-*during* step two retries it — and because the draft id is stable, the API
-answers with the ΜΑΡΚ it already assigned rather than issuing a second document.
-Greek numbering is gapless by law, so that is the difference between a retry and
-a document number that can never be recovered.
+The default rule (`ServiceDocumentTypeRule`) is journal9's before the cutover:
 
-The module therefore never wraps both calls in one unit of work.
+| Buyer asked for | Billed in | Document |
+| --- | --- | --- |
+| a receipt | anywhere | **11.2** |
+| an invoice | Greece | **2.1** |
+| an invoice | another EU state | **2.2** |
+| an invoice | elsewhere | **2.3** |
 
-## One document per order
+"Asked for an invoice" is a ΑΦΜ on the billing profile here; journal9 reads
+its own `field_profile_order_option` by replacing the service
+(`DocumentTypeRuleInterface`). The full VAT table (COSMOS-1828) replaces the
+rule later. The type is decided once, when the record is created.
 
-Whatever the order contains. This is not a simplification, it is what AADE's own
-rules allow — the sales types admit service lines, and only the service types are
-restrictive:
-
-| Type | Line classification categories it permits |
-| --- | --- |
-| 1.1 / 1.2 / 1.3 | `1_1`, `1_2`, **`1_3` services**, `1_4`, `1_5`, `1_7`, `1_8`, `1_9` |
-| 2.1 / 2.2 / 2.3 | **`1_3` services** only, plus `1_5`, `1_8`, `1_9` |
-| 11.1 | `1_1`, `1_2`, **`1_3` services**, `1_4`, `1_5`, `1_6`, … |
-| 11.2 | **`1_3` services** only, plus `1_5`, `1_6`, `1_8`, `1_9` |
-
-So a mixed order takes the **goods-family** type, because that is the one that
-admits both. The service types would reject the goods lines.
-
-The goods-versus-services distinction still reaches the books, per line, through
-the classification category — `1_1`/`1_2` for goods and `1_3` for services — and
-the VAT treatment through each line's VAT category and exemption. Nothing is
-lost by keeping one document; the detail lives where AADE puts it.
-
-## Which document
-
-| Buyer | Established | Any goods line? | Document |
-| --- | --- | --- | --- |
-| Has a ΑΦΜ | Greece | yes | **1.1** Τιμολόγιο Πώλησης |
-| Has a ΑΦΜ | Greece | no | **2.1** Τιμολόγιο Παροχής Υπηρεσιών |
-| Has a ΑΦΜ | EU | yes | **1.2** intra-community supply |
-| Has a ΑΦΜ | EU | no | **2.2** intra-community services |
-| Has a ΑΦΜ | Third country | yes | **1.3** supply to a third country |
-| Has a ΑΦΜ | Third country | no | **2.3** services to a third country |
-| No ΑΦΜ | anywhere | yes | **11.1** ΑΛΠ retail receipt |
-| No ΑΦΜ | anywhere | no | **11.2** ΑΠΥ retail service receipt |
-
-- **Has a ΑΦΜ** — a field on the billing profile, empty by default. Its presence
-  *is* the switch between an invoice and a retail receipt.
-- **Established where** — the billing profile's country against the EU member
-  list. Not the shipping address: VAT follows who is billed.
-- **Any goods line** — from the per-variation designation below.
-
-### Retail carries no counterparty, and no placeholder for one
-
-A customer with ΑΦΜ `000000000` is the wrong answer here. Retail types are
-*defined* by identifying no counterparty, and the API refuses one outright:
-`DocumentValidator` — "A retail document must not name a counterparty VAT
-number." It is also the worse answer on data protection: AADE does not want
-consumer identities on retail receipts, and sending them anyway puts a copy of
-the shop's customers in a tax authority's records for no benefit.
-
-The complete answer is the escalation Greek shops already make at the till. No
-ΑΦΜ, retail receipt. The customer wants it for their expenses, they give a ΑΦΜ,
-and it becomes 1.1 or 2.1. Their name and address stay in Commerce for the
-shop's own records and for the PDF; they simply do not go to AADE.
-
-## Goods or services
-
-Not derivable. Nothing in a Commerce product says which, and it is a tax
-distinction rather than a physical one — a downloadable file is a service, a
-printed book is goods.
-
-The order item references a **product variation**, so that is where it must be
-resolvable from:
-
-- a **setting on the variation type**, since most shops have variation types
-  that are cleanly one or the other, and
-- an **optional override on the variation**, for the odd product that is not.
-
-Zero per-product data entry in the common case, with an escape hatch. The same
-shape Commerce already uses for tax.
+`GoodsAwareDocumentTypeRule` is the library's full resolver, for a shop that
+sells goods: ΑΦΜ, billing country and whether any line is goods (1.x/2.x,
+11.1/11.2; a mixed order takes the goods family, which admits service lines).
+Goods or services is set on the product variation type, with a per-variation
+override.
 
 ## Lines
 
-- **Money** comes from Commerce's own totals, already rounded. The module does
-  not recompute: two systems arriving at cents independently is how a document
-  gets refused over one cent.
-- **VAT category** maps from each item's Commerce tax rate to a myDATA category.
-  Held as a map so a shop with unusual rates can correct it. An unmapped rate
-  stops the order rather than guessing — a wrong VAT category is a wrong return.
-- **Classification** follows the line's goods/services designation, defaulting
-  to `1_1`/`1_3`, overridable per variation type for shops selling their own
-  production (`1_2`) or fixed assets (`1_4`).
+- **Money** comes from Commerce's totals, already rounded: a line is what the
+  customer paid for the item (after promotions) less the tax Commerce charged
+  on it. Order-level charges (shipping, a fee) are lines of their own; an
+  order-level discount is refused (it cannot be a line).
+- **VAT** per document type: category and exemption category. Defaults are
+  today's documents: category 1 (24%), no exemption, everywhere. If the
+  accountant moves 2.2/2.3 to 0% + exemption, that is configuration; the line
+  then carries what the customer paid, since none of it is VAT on that
+  document. A category charging nothing needs an exemption, one charging VAT
+  cannot have one — refused on the form and again before drafting, as the
+  instance refuses them.
+- A type configured without a VAT category takes the **tax rate map** (Commerce
+  rate → category); an unmapped rate stops the order rather than guessing.
+- **Income classification** per document type: 11.2 E3_561_003, 2.1
+  E3_561_001, 2.2 E3_561_005, 2.3 E3_561_006, category1_3.
+- **Payment method** by gateway: card (e-POS) 7, bank transfer 1 — suggested
+  from the gateway's plugin, mappable per gateway.
 
-## Refunds
+## Series
 
-A Commerce refund issues a **credit note against the original**, never a
-correction: a transmitted document is immutable at AADE.
+The module names a series, never a number. The series is chosen when the
+draft is made, by document type, the **series group** the site passed to
+`issueFor()` (journal9: the journal or conference) and the gateway — the most
+specific configured row wins — or by the site's own
+`SeriesResolverInterface`.
 
-- Against a 1.x/2.x invoice → **5.1**, correlated to the original.
-- Against a 11.x receipt → **11.4** retail credit note.
+## Credit notes
 
-The API's draft payload accepts `correlated_invoice_id`, so the module holds the
-original's id and passes it. Partial refunds issue a credit note for the amount
-refunded; a second partial refund issues a second credit note, and they are not
-merged.
+`creditFor()` cancels the **whole** document through
+`POST /invoices/{id}/credit`: the instance drafts it from the original (lines,
+classification, payment method), and it is issued with the same protocol. 5.1
+against an invoice, 11.4 against a receipt. The classification is the
+original's (decided 2026-12-03, COSMOS-2059). Partial credits are not built.
 
 ## What is stored
 
-A `timologise_invoice` entity per document, referencing the order:
+A `timologise_invoice` per document, referencing the order: `record_key`
+(`invoice` or `credit`), the type, series group, gateway, payment method,
+series id, draft id, external reference, then the number, ΜΑΡΚ, UID,
+authentication code, QR URL, link, PDF URL and the time it was issued; the
+last failure in the instance's own words, its error code and whether it needs
+attention; and the retry bookkeeping.
 
-- the draft id, written before issuing, which is what makes a retry safe
-- the ΜΑΡΚ, UID, authentication code and QR URL once accepted
-- the resolved type and series
-- the last failure, in AADE's own words
-
-Its own entity rather than fields on the order, because an order accumulates
-documents over its life — an invoice and then two credit notes — and a set of
-fields holds one.
-
-The customer sees the ΜΑΡΚ and a link on their order. The shop sees the same,
-plus the reason when there is one.
-
-## When it fails
-
-- **Retryable** — `issue_in_progress`, or the instance unreachable. Backs off and
-  retries; the draft id makes that safe.
-- **Not retryable** — `not_issuable` or `validation_failed`. Something about the
-  order is wrong and retrying will not fix it. Recorded against the order in
-  AADE's own words.
-
-Never silent. A shop that has failed to invoice for a week must learn on day one,
-so the admin view of orders awaiting a document is a warning when it is not empty.
-
-## What the API still needs
-
-Nothing blocking. `GET /api/v1/series` is built: it lists a business's series
-with the document type each one issues, in Greek and English, narrowable by type
-and excluding archived series unless asked. `TimologiseClient::listSeries()`
-consumes it, and the settings form is built from it.
+The customer sees the ΜΑΡΚ and a link on their order.
 
 ## Build order
 
-1. ~~`GET /api/v1/series` on the API.~~ Done.
-2. ~~Per-store settings: instance URL, key reference, series map, VAT map, defaults.~~ Done.
-3. ~~Type resolution as a testable service, with the table above as its test.~~ Done.
-4. ~~The variation-type setting and per-variation override.~~ Done.
-5. ~~The two queue jobs and the checkout-completion subscriber.~~ Done.
-6. ~~The `timologise_invoice` entity and the admin view.~~ Done.
-7. ~~Refunds and credit notes.~~ Done.
-8. ~~Customer-facing ΜΑΡΚ.~~ Done. A link to the document itself still needs the API to expose one.
+1. ~~Per-business settings, key, series from the API.~~ Done.
+2. ~~Type resolution as a service.~~ Done; the default is the cutover rule.
+3. ~~The library underneath: client, protocol, FakeApi (COSMOS-1826/1819).~~ Done.
+4. ~~Queue and cron, with the schedule and the business-side limit.~~ Done.
+5. ~~Payment method by gateway, VAT and classification per type.~~ Done.
+6. ~~Credit notes through `/credit`.~~ Done.
+7. ~~The service API, events, admin list with retry.~~ Done.
+8. journal9 (COSMOS-1820/1821): its type rule, its series per journal and
+   gateway, calling `issueFor()`/`creditFor()`, PDFs and mails on ISSUED.
 
 ## Still open
 
-- **Nothing has been transmitted to AADE.** Every path here is tested against a
-  mock that answers as the API does. The API itself has never sent a document to
-  a tax authority, which no amount of work in this repository settles.
-- **The mock is the library's fake (COSMOS-1826).** `timologise_mock_server`
-  delegates to timologise/php-client's `FakeApi`, which is held to the API's
-  spec, so it no longer drifts on its own.
-- **0% lines carry no exemption reason.** `OrderPayloadBuilder` maps an
-  untaxed line to category 7 and sends no `vat_exemption_category`; the
-  instance refuses such a document (`not_issuable`). The kernel tests mock the
-  client, so nothing here catches it. Which reason applies per document type
-  is the VAT table of COSMOS-1828.
+- **Nothing has been transmitted to AADE.** Every path here is tested against
+  the library's fake.
+- **Credit note series.** The instance numbers every credit note from its
+  first 5.1 series, a retail receipt's included (as the fake does), so the
+  series a site maps for 5.1/11.4 per journal is not used by `/credit`, and an
+  11.2 is credited as a 5.1. To settle with the API (TIM).
+- **2.3 with no VAT number.** The instance requires the counterparty of a 2.x
+  document to have a VAT number; a buyer outside the EU without one is refused
+  (`not_issuable`) and needs attention.
+- **2.2/2.3 VAT** is with the accountant; a change is configuration.
+- **Schema.** New fields on `timologise_invoice` have no update hook: the
+  module is alpha and installed nowhere. Reinstall a development site.
 
 ## Open questions
 
 - **VIES.** The recapitulative statement reports intra-community goods and
-  services in separate boxes. Keeping one document means that split is derived
-  from line classifications rather than from the document type. The data is
-  there; worth confirming the accountant's software reads it that way.
-- **One store, one business** is assumed. Several stores on one ΑΦΜ would mean
-  sharing a token, which the per-store settings allow but nothing enforces.
+  services in separate boxes, derived from line classifications rather than
+  the document type. Worth confirming the accountant's software reads it so.
+- **One store, one business** is assumed; several stores on one ΑΦΜ share a
+  business, which the settings allow.

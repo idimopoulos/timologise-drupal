@@ -4,141 +4,240 @@ declare(strict_types=1);
 
 namespace Drupal\timologise\Service;
 
+use Drupal\commerce_order\Adjustment;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\commerce_order\Entity\OrderItemInterface;
+use Drupal\commerce_price\Calculator;
+use Drupal\commerce_price\Price;
 use Drupal\profile\Entity\ProfileInterface;
 use Drupal\timologise\Entity\TimologiseInstance;
+use Drupal\timologise\Entity\TimologiseInvoice;
 use Drupal\timologise\Exception\UnmappedTaxRate;
+use TimologiseOnline\Client\ErrorCode;
+use TimologiseOnline\Client\TimologiseException;
+use TimologiseOnline\Tax\VatCategories;
 
 /**
  * Turns a Commerce order into the draft the API expects.
  *
- * Money is taken from Commerce's own totals, already rounded, and never
- * recomputed here. Two systems arriving at cents independently is how a
- * document gets refused over a single cent, and the one that would be wrong is
- * the one that did the arithmetic twice.
+ * Money comes from Commerce's own totals, already rounded, and is never
+ * recomputed from percentages here: two systems arriving at cents
+ * independently is how a document gets refused over one cent.
+ *
+ * A line is net of the tax Commerce charged on it, at the VAT category the
+ * document type is configured with. When that category charges no VAT (an
+ * exemption, say for 2.2/2.3 if the accountant decides so), the line is what
+ * the customer paid: none of it is VAT on that document.
+ *
+ * A service, so a site with its own billing fields (journal9's business name)
+ * can override customer() or the lines.
  */
 class OrderPayloadBuilder {
 
   /**
-   * The category for a line that carries no VAT.
+   * The measurement unit of every line: pieces.
    */
-  public const NO_VAT = 7;
+  public const UNIT_PIECES = 1;
 
   public function __construct(protected ProductClassifier $classifier) {}
 
   /**
-   * The draft payload for an order.
+   * The draft body for an order's document, without its customer_id.
    *
-   * @param \Drupal\commerce_order\Entity\OrderInterface $order
-   *   The order.
-   * @param \Drupal\timologise\Entity\TimologiseInstance $instance
-   *   The business issuing it.
-   * @param int $seriesId
-   *   The series to issue under, which carries the document type.
-   *
-   * @return array
-   *   The payload.
+   * @throws \TimologiseOnline\Client\TimologiseException
+   *   (not_configured) when the business's settings cannot produce a document
+   *   the instance would accept: a person has to fix a setting.
    */
-  public function build(OrderInterface $order, TimologiseInstance $instance, int $seriesId): array {
+  public function build(OrderInterface $order, TimologiseInstance $instance, TimologiseInvoice $record, int $seriesId): array {
+    $type = $record->getDocumentType();
+    $settings = $instance->documentSettingsFor($type);
+    $problems = TimologiseInstance::documentSettingsProblems($type, $settings);
+
+    if ($problems !== []) {
+      throw new TimologiseException(implode(' ', $problems), ErrorCode::NotConfigured->value);
+    }
+
     $payload = [
       'series_id' => $seriesId,
-      // The order's own date, not today: a document queued overnight belongs
-      // to the day the sale happened.
-      'issue_date' => date('Y-m-d', (int) $order->getPlacedTime() ?: time()),
-      'buyer_reference' => $order->getOrderNumber() ?: NULL,
+      'external_reference' => (string) $record->get('external_reference')->value,
+      'buyer_reference' => $order->getOrderNumber() ?: (string) $order->id(),
       'lines' => [],
     ];
 
-    foreach ($order->getItems() as $index => $item) {
-      $payload['lines'][] = $this->line($item, $instance, $index + 1);
+    if ($record->getPaymentMethod() !== NULL) {
+      $payload['payment_method'] = $record->getPaymentMethod();
+    }
+
+    foreach ($order->getItems() as $item) {
+      $payload['lines'][] = $this->itemLine($item, $instance, $settings);
+    }
+
+    foreach ($order->getAdjustments() as $adjustment) {
+      if ($adjustment->getType() !== 'tax') {
+        $payload['lines'][] = $this->adjustmentLine($adjustment, $settings);
+      }
+    }
+
+    if ($payload['lines'] === []) {
+      throw new TimologiseException(sprintf('Order %s has nothing to invoice.', $order->id()), ErrorCode::NotConfigured->value);
     }
 
     return $payload;
   }
 
   /**
-   * The counterparty an order should be billed to, if it names one.
+   * The counterparty, for a document type that names one.
    *
-   * Retail documents carry none at all, so this is only consulted for the
-   * types that require one.
-   *
-   * @param \Drupal\commerce_order\Entity\OrderInterface $order
-   *   The order.
-   *
-   * @return array|null
-   *   The customer payload, or NULL for a retail sale.
+   * @return array
+   *   A StoreApiCustomerRequest body.
    */
-  public function customer(OrderInterface $order): ?array {
+  public function customer(OrderInterface $order): array {
     $profile = $order->getBillingProfile();
+    $address = $profile instanceof ProfileInterface && $profile->hasField('address') && !$profile->get('address')->isEmpty()
+      ? $profile->get('address')->first()
+      : NULL;
+    $value = static fn (string $property): string => trim((string) ($address?->get($property)->getValue() ?? ''));
 
-    if (!$profile instanceof ProfileInterface || !$profile->hasField('tax_number')) {
+    $country = strtoupper($value('country_code') ?: 'GR');
+    $name = $value('organization') ?: trim($value('given_name') . ' ' . $value('family_name')) ?: (string) $order->getEmail();
+
+    $customer = [
+      'name' => mb_substr($name, 0, 255),
+      'country' => $country,
+      'branch' => 0,
+      'vat_number' => $this->vatNumberOf($profile, $country),
+      'address_street' => $value('address_line1') ?: NULL,
+      'address_number' => $value('address_line2') ?: NULL,
+      'address_postal_code' => $value('postal_code') ?: NULL,
+      'address_city' => $value('locality') ?: NULL,
+      'email' => $order->getEmail() ?: NULL,
+    ];
+
+    return array_filter($customer, static fn ($v): bool => $v !== NULL && $v !== '');
+  }
+
+  /**
+   * The buyer's VAT number without its country prefix.
+   */
+  protected function vatNumberOf(?ProfileInterface $profile, string $country): ?string {
+    if ($profile === NULL || !$profile->hasField('tax_number')) {
       return NULL;
     }
 
-    $vat = $profile->get('tax_number')->value;
+    $vat = strtoupper(preg_replace('/[\s.\-]/', '', (string) $profile->get('tax_number')->value) ?? '');
 
-    if (!is_string($vat) || trim($vat) === '') {
+    if ($vat === '') {
       return NULL;
     }
 
-    $address = $profile->hasField('address') ? $profile->get('address')->first() : NULL;
+    // "EL123456789" or "DE123456789": the country travels separately.
+    foreach (array_unique([$country, $country === 'GR' ? 'EL' : $country]) as $prefix) {
+      if (str_starts_with($vat, $prefix) && strlen($vat) > 2) {
+        return substr($vat, 2);
+      }
+    }
 
-    return array_filter([
-      'name' => $address?->get('organization')->getValue()
-        ?: trim(($address?->get('given_name')->getValue() ?? '') . ' ' . ($address?->get('family_name')->getValue() ?? '')),
-      'vat_number' => trim($vat),
-      'country' => $address?->get('country_code')->getValue() ?: 'GR',
-      'address_street' => $address?->get('address_line1')->getValue(),
-      'address_city' => $address?->get('locality')->getValue(),
-      'address_postal_code' => $address?->get('postal_code')->getValue(),
-    ], static fn ($value): bool => $value !== NULL && $value !== '');
+    return $vat;
   }
 
   /**
    * One order item as a document line.
-   *
-   * @param \Drupal\commerce_order\Entity\OrderItemInterface $item
-   *   The order item.
-   * @param \Drupal\timologise\Entity\TimologiseInstance $instance
-   *   The business issuing it.
-   * @param int $number
-   *   The line number, from one.
-   *
-   * @return array
-   *   The line payload.
    */
-  protected function line(OrderItemInterface $item, TimologiseInstance $instance, int $number): array {
-    $classifications = $instance->getClassifications();
-    $isGoods = $this->classifier->isGoods($item);
+  protected function itemLine(OrderItemInterface $item, TimologiseInstance $instance, array $settings): array {
+    $category = $settings['vat_category'] ?? $this->mappedVatCategory($item, $instance);
+    $exempt = VatCategories::rateOf($category) === 0.0;
 
-    return [
-      'line_number' => $number,
-      'description' => $item->getTitle(),
-      'quantity' => $item->getQuantity(),
-      'measurement_unit' => 1,
-      'unit_price' => $item->getUnitPrice()?->getNumber() ?? '0',
-      'vat_category' => $this->vatCategory($item, $instance),
-      // Goods and services are distinguished per line, which is what lets one
-      // document carry both — the sales types admit service lines, and only
-      // the service types are restrictive.
-      'income_classification_category' => $isGoods ? 'category1_1' : 'category1_3',
-      'income_classification_type' => $classifications['type'] ?? NULL,
-    ];
+    // What the customer paid for the line, after promotions, with its tax.
+    $paid = $item->getAdjustedTotalPrice() ?? $item->getTotalPrice() ?? new Price('0', 'EUR');
+    $tax = new Price('0', $paid->getCurrencyCode());
+
+    foreach ($item->getAdjustments(['tax']) as $adjustment) {
+      $tax = $tax->add($adjustment->getAmount());
+    }
+
+    $amount = $exempt ? $paid->getNumber() : $paid->subtract($tax)->getNumber();
+
+    $line = $this->line(
+      (string) $item->getTitle(),
+      (string) $item->getQuantity(),
+      $amount,
+      $category,
+      $settings,
+    );
+
+    // Goods and services are told apart per line when the type does not fix
+    // the category, which is what lets one goods-family document carry both.
+    $line['income_classification_category'] ??= $this->classifier->isGoods($item) ? 'category1_1' : 'category1_3';
+
+    return $line;
   }
 
   /**
-   * The myDATA VAT category for an order item.
+   * An order-level charge (shipping, a fee) as a line of its own.
    *
-   * @param \Drupal\commerce_order\Entity\OrderItemInterface $item
-   *   The order item.
-   * @param \Drupal\timologise\Entity\TimologiseInstance $instance
-   *   The business issuing it.
-   *
-   * @return int
-   *   The myDATA VAT category.
+   * Dropped, the document would state less than the customer paid.
    */
-  protected function vatCategory(OrderItemInterface $item, TimologiseInstance $instance): int {
+  protected function adjustmentLine(Adjustment $adjustment, array $settings): array {
+    if ($adjustment->isNegative()) {
+      throw new TimologiseException(
+        sprintf('The order has an order-level %s (%s), which a document cannot carry as a line. Apply it to the items.', $adjustment->getType(), $adjustment->getLabel()),
+        ErrorCode::NotConfigured->value,
+      );
+    }
+
+    $category = $settings['vat_category'] ?? 1;
+    $line = $this->line((string) $adjustment->getLabel(), '1', $adjustment->getAmount()->getNumber(), $category, $settings);
+    $line['income_classification_category'] ??= 'category1_3';
+
+    return $line;
+  }
+
+  /**
+   * A line from its parts.
+   *
+   * A quantity whose unit price would not come out in whole cents is sent as
+   * one line of the whole amount, so the instance's arithmetic arrives at the
+   * same total as Commerce's.
+   */
+  protected function line(string $description, string $quantity, string $amount, int $category, array $settings): array {
+    $amount = Calculator::round($amount, 2);
+    $unit = $amount;
+
+    if (Calculator::compare($quantity, '1') !== 0) {
+      $unit = Calculator::round(Calculator::divide($amount, $quantity), 2);
+
+      if (Calculator::compare(Calculator::round(Calculator::multiply($unit, $quantity), 2), $amount) !== 0) {
+        $description = sprintf('%s × %s', rtrim(rtrim($quantity, '0'), '.'), $description);
+        $quantity = '1';
+        $unit = $amount;
+      }
+    }
+
+    $line = [
+      'description' => mb_substr($description, 0, 255),
+      'quantity' => (float) $quantity,
+      'measurement_unit' => self::UNIT_PIECES,
+      'unit_price' => (float) $unit,
+      'vat_category' => $category,
+      'income_classification_type' => $settings['income_classification_type'],
+      'income_classification_category' => $settings['income_classification_category'],
+    ];
+
+    if ($settings['vat_exemption_category'] !== NULL) {
+      $line['vat_exemption_category'] = $settings['vat_exemption_category'];
+    }
+
+    return array_filter($line, static fn ($v): bool => $v !== NULL);
+  }
+
+  /**
+   * The VAT category the tax rate map gives an item.
+   *
+   * Only for a document type configured without a category. An untaxed line
+   * is category 7, which needs an exemption the map cannot give, so it is
+   * refused here rather than by the instance.
+   */
+  protected function mappedVatCategory(OrderItemInterface $item, TimologiseInstance $instance): int {
     $map = $instance->getVatCategories();
     $adjustments = $item->getAdjustments(['tax']);
 
@@ -150,16 +249,12 @@ class OrderPayloadBuilder {
       }
     }
 
-    // A line carrying no tax at all is category 7, "άνευ ΦΠΑ 0%". That is a
-    // statement rather than an absence: an intra-community supply is exempt,
-    // and saying so is what the document is for.
     if ($adjustments === []) {
-      return self::NO_VAT;
+      throw new UnmappedTaxRate('The line carries no tax, so it needs a VAT category and an exemption category configured for its document type.');
     }
 
-    // A rate the merchant has not mapped must never be guessed. Guessing wrong
-    // produces a VAT return that is wrong, on a document that cannot be
-    // corrected — only credited. Stopping the order is the cheaper failure.
+    // A rate the merchant has not mapped must never be guessed: a wrong VAT
+    // category is a wrong return, on a document that can only be credited.
     throw new UnmappedTaxRate(sprintf(
       'No myDATA VAT category is mapped for tax rate [%s]. Map it before this order can be issued.',
       (string) $adjustments[0]->getSourceId(),

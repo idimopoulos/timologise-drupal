@@ -7,12 +7,13 @@ namespace Drupal\timologise\Form;
 use Drupal\Core\Entity\EntityForm;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\timologise\Entity\TimologiseInstance;
-use Drupal\timologise\Exception\TimologiseException;
 use Drupal\timologise\Service\ClientFactory;
 use Drupal\timologise\Service\InstanceRepository;
 use Drupal\timologise\Service\TaxRateRepository;
-use Drupal\timologise\Service\VatCategories;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use TimologiseOnline\Client\TimologiseException;
+use TimologiseOnline\Document\DocumentType;
+use TimologiseOnline\Tax\VatCategories;
 
 /**
  * Configures one business.
@@ -114,8 +115,54 @@ class TimologiseInstanceForm extends EntityForm {
       '#description' => $this->t('Greek law requires the document at the time of supply, which for a shop is checkout completion. Moving it later is a decision about compliance, not convenience.'),
     ];
 
+    $form['auto_issue'] = [
+      '#type' => 'checkbox',
+      '#title' => $this->t('Issue automatically'),
+      '#default_value' => $instance->issuesAutomatically(),
+      '#description' => $this->t('At checkout completion or when the payment completes, as each gateway says. Untick when the site decides the moment itself and calls the module (journal9).'),
+    ];
+
+    $form['reference_prefix'] = [
+      '#type' => 'textfield',
+      '#title' => $this->t('External reference prefix'),
+      '#default_value' => $instance->getReferencePrefix(),
+      '#maxlength' => 96,
+      '#description' => $this->t('What every document this site drafts is known by at the instance, before "order-&lt;id&gt;". Empty: <code>drupal:@id:</code>. Keep it once documents exist: a repeat under the same reference is answered with the same draft.', ['@id' => $instance->id() ?? '<id>']),
+    ];
+
+    $form['payment'] = [
+      '#type' => 'details',
+      '#tree' => TRUE,
+      '#title' => $this->t('Which gateway is which payment method'),
+      '#open' => TRUE,
+      '#description' => $this->t('What AADE is told about how the customer paid. Bank transfer (the manual plugin) is suggested as 1, any other gateway, an online card, as 7.'),
+    ];
+
+    $form['payment']['map'] = $this->paymentMap($instance);
+
+    $form['payment']['default_payment_method'] = [
+      '#type' => 'select',
+      '#title' => $this->t('An order with no gateway'),
+      '#options' => $this->paymentMethods(),
+      '#empty_option' => $this->t('Send none (the API records cash)'),
+      '#default_value' => $instance->getDefaultPaymentMethod(),
+    ];
+
+    $form['documents'] = [
+      '#type' => 'details',
+      '#tree' => TRUE,
+      '#title' => $this->t('VAT and income classification per document type'),
+      '#open' => TRUE,
+      '#description' => $this->t('A category charging no VAT needs an exemption category, and one charging VAT cannot have one: the instance refuses either. With no VAT category the tax rate map below decides. With no classification category each line is goods (category1_1) or services (category1_3). A credit note carries the classification of the document it cancels.'),
+    ];
+
+    $form['documents']['settings'] = $this->documentSettings($instance);
+
     $form['series'] = [
       '#type' => 'details',
+      // Without it the maps of every section share one name and overwrite
+      // each other.
+      '#tree' => TRUE,
       '#title' => $this->t('Which series issues which document'),
       '#open' => TRUE,
       '#description' => $this->t('The module never names a document type — it names a series, and the series carries the type.'),
@@ -125,6 +172,7 @@ class TimologiseInstanceForm extends EntityForm {
 
     $form['vat'] = [
       '#type' => 'details',
+      '#tree' => TRUE,
       '#title' => $this->t('Which tax rate is which VAT category'),
       '#open' => TRUE,
       '#description' => $this->t('AADE reads a category number, Commerce charges a percentage. A rate left unmapped stops the order rather than being guessed at — a wrong VAT category is a wrong return, and the document cannot be corrected afterwards.'),
@@ -174,8 +222,8 @@ class TimologiseInstanceForm extends EntityForm {
     $byType = [];
 
     foreach ($series as $one) {
-      $label = $one['code'] . ' — ' . $one['invoice_type_label_en'];
-      $byType[$one['invoice_type']][$one['id']] = $one['archived']
+      $label = $one->code . ' — ' . ($one->label ?? $one->invoiceType);
+      $byType[$one->invoiceType][$one->id] = $one->archived
         ? $this->t('@label (archived)', ['@label' => $label])
         : $label;
     }
@@ -233,7 +281,8 @@ class TimologiseInstanceForm extends EntityForm {
       $percentage = $this->taxRates->percentageOf($id);
 
       if ($percentage !== NULL) {
-        $suggested = VatCategories::forPercentage($percentage);
+        // Commerce holds a fraction ("0.24"); the library reads 24.
+        $suggested = VatCategories::forPercentage((float) $percentage * 100);
       }
 
       $map[$id] = [
@@ -249,26 +298,122 @@ class TimologiseInstanceForm extends EntityForm {
   }
 
   /**
-   * The document types a shop can produce.
-   *
-   * A subset of what AADE defines.
+   * The document types a shop can produce, from the library.
    *
    * @return array
    *   Document type => a sentence describing it.
    */
   protected function documentTypes(): array {
+    return DocumentType::all();
+  }
+
+  /**
+   * AADE's payment methods.
+   *
+   * @return array
+   *   Code => label.
+   */
+  protected function paymentMethods(): array {
     return [
-      '1.1' => (string) $this->t('Sales invoice, to a Greek business'),
-      '2.1' => (string) $this->t('Service invoice, to a Greek business'),
-      '1.2' => (string) $this->t('Sales invoice, intra-community supply'),
-      '2.2' => (string) $this->t('Service invoice, intra-community services'),
-      '1.3' => (string) $this->t('Sales invoice, third country'),
-      '2.3' => (string) $this->t('Service invoice, third country'),
-      '11.1' => (string) $this->t('Retail receipt, goods'),
-      '11.2' => (string) $this->t('Retail receipt, services'),
-      '5.1' => (string) $this->t('Credit note against an invoice'),
-      '11.4' => (string) $this->t('Credit note against a retail receipt'),
+      1 => $this->t('1 — Payment account in Greece (bank transfer)'),
+      2 => $this->t('2 — Payment account abroad'),
+      3 => $this->t('3 — Cash'),
+      4 => $this->t('4 — Cheque'),
+      5 => $this->t('5 — On credit'),
+      6 => $this->t('6 — Web banking'),
+      7 => $this->t('7 — POS / e-POS (card)'),
+      8 => $this->t('8 — IRIS instant payment'),
     ];
+  }
+
+  /**
+   * One payment method select per payment gateway.
+   *
+   * @return array
+   *   A form element.
+   */
+  protected function paymentMap(TimologiseInstance $instance): array {
+    if (!$this->entityTypeManager->hasDefinition('commerce_payment_gateway')) {
+      return [
+        '#type' => 'item',
+        '#markup' => $this->t('Commerce Payment is not installed: every order takes the method below.'),
+      ];
+    }
+
+    $map = ['#tree' => TRUE];
+    $saved = $instance->getPaymentMethods();
+
+    foreach ($this->entityTypeManager->getStorage('commerce_payment_gateway')->loadMultiple() as $id => $gateway) {
+      $plugin = method_exists($gateway, 'getPluginId') ? (string) $gateway->getPluginId() : NULL;
+
+      $map[$id] = [
+        '#type' => 'select',
+        '#title' => $this->t('@gateway (@plugin)', ['@gateway' => $gateway->label(), '@plugin' => $plugin ?? '?']),
+        '#options' => $this->paymentMethods(),
+        '#default_value' => $saved[$id] ?? TimologiseInstance::suggestPaymentMethod($plugin),
+      ];
+    }
+
+    return $map;
+  }
+
+  /**
+   * VAT, exemption and classification per document type.
+   *
+   * @return array
+   *   A form element.
+   */
+  protected function documentSettings(TimologiseInstance $instance): array {
+    $element = [
+      '#type' => 'table',
+      '#header' => [
+        $this->t('Document'),
+        $this->t('VAT category'),
+        $this->t('Exemption category'),
+        $this->t('Income classification type'),
+        $this->t('Income classification category'),
+      ],
+      '#tree' => TRUE,
+    ];
+
+    foreach (array_keys(TimologiseInstance::DEFAULT_DOCUMENT_SETTINGS) as $type) {
+      $settings = $instance->documentSettingsFor((string) $type);
+      $element[$type] = [
+        'label' => ['#plain_text' => $type . ' — ' . (DocumentType::all()[$type] ?? '')],
+        'vat_category' => [
+          '#type' => 'select',
+          '#title' => $this->t('VAT category'),
+          '#title_display' => 'invisible',
+          '#options' => VatCategories::all(),
+          '#empty_option' => $this->t('From the tax rate map'),
+          '#default_value' => $settings['vat_category'],
+        ],
+        'vat_exemption_category' => [
+          '#type' => 'number',
+          '#title' => $this->t('Exemption category'),
+          '#title_display' => 'invisible',
+          '#min' => 1,
+          '#max' => 31,
+          '#default_value' => $settings['vat_exemption_category'],
+        ],
+        'income_classification_type' => [
+          '#type' => 'textfield',
+          '#title' => $this->t('Income classification type'),
+          '#title_display' => 'invisible',
+          '#size' => 12,
+          '#default_value' => $settings['income_classification_type'],
+        ],
+        'income_classification_category' => [
+          '#type' => 'textfield',
+          '#title' => $this->t('Income classification category'),
+          '#title_display' => 'invisible',
+          '#size' => 12,
+          '#default_value' => $settings['income_classification_category'],
+        ],
+      ];
+    }
+
+    return $element;
   }
 
   /**
@@ -323,6 +468,14 @@ class TimologiseInstanceForm extends EntityForm {
         ));
       }
     }
+
+    // A 0% category without an exemption is refused by the instance after
+    // the order is placed; refused here instead, while somebody is looking.
+    foreach ((array) ($form_state->getValue(['documents', 'settings']) ?: []) as $type => $settings) {
+      foreach (TimologiseInstance::documentSettingsProblems((string) $type, (array) $settings) as $problem) {
+        $form_state->setErrorByName('documents][settings][' . $type, $problem);
+      }
+    }
   }
 
   /**
@@ -340,6 +493,12 @@ class TimologiseInstanceForm extends EntityForm {
     $instance->set('stores', array_values(array_filter((array) $form_state->getValue('stores'))));
     $instance->setSeriesMap((array) ($form_state->getValue(['series', 'map']) ?: []));
     $instance->setVatCategories((array) ($form_state->getValue(['vat', 'map']) ?: []));
+    $instance->setPaymentMethods((array) ($form_state->getValue(['payment', 'map']) ?: []));
+    $default = $form_state->getValue(['payment', 'default_payment_method']);
+    $instance->set('default_payment_method', $default === '' || $default === NULL ? NULL : (int) $default);
+    $instance->setDocumentSettings((array) ($form_state->getValue(['documents', 'settings']) ?: []));
+    $instance->set('auto_issue', (bool) $form_state->getValue('auto_issue'));
+    $instance->set('reference_prefix', trim((string) $form_state->getValue('reference_prefix')));
 
     $status = $instance->save();
 

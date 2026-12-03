@@ -158,8 +158,8 @@ function timologise_commerce_order_view(array &$build, EntityInterface $order, E
     // bare list of numbers does not say which is which.
     $label = trim(sprintf(
       '%s %s — ΜΑΡΚ %s',
-      (string) $record->get('document_type')->value,
-      (string) ($record->get('document_number')->value ?? ''),
+      $record->getDocumentType(),
+      (string) $record->getNumber(),
       (string) $record->getMark(),
     ));
 
@@ -277,6 +277,9 @@ function timologise_commerce_payment_update(EntityInterface $payment): void {
 /**
  * Acts on a payment arriving at a state that matters.
  *
+ * Only for a business that issues automatically; a site that decides the
+ * moment itself calls OrderDocuments::issueFor() and creditFor().
+ *
  * Written against the entity hooks rather than the payment workflow's
  * transitions, because those transitions do not fire. Commerce says so itself
  * in commerce_payment.workflows.yml: "Transitions are required by the
@@ -302,22 +305,39 @@ function _timologise_payment_reached_state(EntityInterface $payment, ?string $wa
   }
 
   $order = $payment->get('order_id')->entity;
+  $store = $order instanceof OrderInterface ? $order->getStore() : NULL;
+  $instance = $store === NULL ? NULL : \Drupal::service('timologise.instances')->forStore($store);
 
-  if (!$order instanceof OrderInterface) {
+  if (!$order instanceof OrderInterface || $instance === NULL || !$instance->issuesAutomatically()) {
     return;
   }
+
+  /** @var \Drupal\timologise\Service\OrderDocuments $documents */
+  $documents = \Drupal::service('timologise.order_documents');
 
   if ($now === 'completed') {
-    \Drupal::service('timologise.payment_issuer')->onPaymentCompleted($order);
+    // An order whose gateway issues at checkout has already been queued. A
+    // second payment against it must not queue it again; issueFor() returns
+    // the existing record anyway.
+    if (\Drupal::service('timologise.issue_policy')->forOrder($order, $instance->getIssueOn()) === IssuePolicy::ON_PAYMENT) {
+      $documents->issueFor($order);
+    }
 
     return;
   }
 
-  if (in_array($now, ['refunded', 'partially_refunded'], TRUE)) {
-    $amount = $payment->get('refunded_amount')->number;
-
-    if (is_numeric($amount)) {
-      \Drupal::service('timologise.credit_notes')->credit($order, (string) $amount);
-    }
+  // The whole document is credited (POST /invoices/{id}/credit). A partial
+  // refund is the site's to handle: nothing here guesses which part.
+  if ($now === 'refunded') {
+    $documents->creditFor($order);
   }
+}
+
+/**
+ * Implements hook_cron().
+ *
+ * Queues every document whose next attempt is due; the queue worker runs them.
+ */
+function timologise_cron(): void {
+  \Drupal::service('timologise.order_documents')->queueDue();
 }

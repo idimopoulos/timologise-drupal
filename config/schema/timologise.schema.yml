@@ -34,6 +34,12 @@ timologise.instance.*:
           series_id:
             type: integer
             label: 'Series id on the API'
+          group:
+            type: string
+            label: 'Series group the site passes to issueFor(), empty for any'
+          gateway:
+            type: string
+            label: 'Payment gateway id, empty for any'
     vat_categories:
       type: sequence
       label: 'Which Commerce tax rate maps to which myDATA VAT category'
@@ -46,22 +52,60 @@ timologise.instance.*:
           vat_category:
             type: integer
             label: 'myDATA VAT category'
-    classifications:
-      type: mapping
-      label: 'Fallback income classification'
-      mapping:
-        type:
-          type: string
-          label: 'Classification type'
-        category:
-          type: string
-          label: 'Classification category'
     issue_on:
       type: string
       label: 'The order transition that issues'
+    auto_issue:
+      type: boolean
+      label: 'Issue on checkout or payment without the site asking'
     timeout:
       type: integer
       label: 'Request timeout in seconds'
+    reference_prefix:
+      type: string
+      label: 'What every external reference starts with; empty for drupal:<id>:'
+    payment_methods:
+      type: sequence
+      label: 'Which payment gateway is which AADE payment method'
+      sequence:
+        type: mapping
+        mapping:
+          gateway:
+            type: string
+            label: 'Payment gateway id'
+          method:
+            type: integer
+            label: 'AADE payment method'
+    default_payment_method:
+      type: integer
+      nullable: true
+      label: 'Payment method of an order that names no gateway'
+    # A list for the same reason as series: every document type has a dot.
+    document_settings:
+      type: sequence
+      label: 'VAT and income classification per document type'
+      sequence:
+        type: mapping
+        mapping:
+          type:
+            type: string
+            label: 'Document type, e.g. 2.1'
+          vat_category:
+            type: integer
+            nullable: true
+            label: 'myDATA VAT category'
+          vat_exemption_category:
+            type: integer
+            nullable: true
+            label: 'myDATA VAT exemption category (required at 0%)'
+          income_classification_type:
+            type: string
+            nullable: true
+            label: 'Income classification type, e.g. E3_561_001'
+          income_classification_category:
+            type: string
+            nullable: true
+            label: 'Income classification category, e.g. category1_3'
 
 # Whether a variation type sells goods or services. Not derivable — it is a tax
 # distinction rather than a physical one, so a downloadable file is a service

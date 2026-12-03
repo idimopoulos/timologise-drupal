@@ -39,9 +39,9 @@ jobs:
       - name: Start
         run: ddev start
 
-      # timologise/php-client (the shared fake behind timologise_mock_server)
-      # is a private repository: composer needs a token that can read it, kept
-      # in the TIMOLOGISE_PHP_CLIENT_TOKEN secret.
+      # timologise/php-client (the client, the issuing protocol and the shared
+      # fake the tests run against) is a private repository: composer needs a
+      # token that can read it, kept in the TIMOLOGISE_PHP_CLIENT_TOKEN secret.
       - name: Let composer read timologise/php-client
         env:
           TOKEN: ${{ secrets.TIMOLOGISE_PHP_CLIENT_TOKEN }}

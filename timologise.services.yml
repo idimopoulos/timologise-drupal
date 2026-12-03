@@ -3,66 +3,71 @@ services:
     parent: logger.channel_base
     arguments: ['timologise']
 
-  # Not a client: a site with two ΑΦΜ has two tokens, and one shared client
-  # could only ever speak for one of them.
+  # Builds timologise/php-client's client for one business, over Drupal's
+  # Guzzle (PSR-18) with the token from the key module.
   timologise.client_factory:
     class: Drupal\timologise\Service\ClientFactory
     arguments:
-      - '@http_client'
+      - '@http_client_factory'
       - '@key.repository'
-      - '@logger.channel.timologise'
 
   timologise.instances:
     class: Drupal\timologise\Service\InstanceRepository
     arguments:
       - '@entity_type.manager'
 
-  timologise.eu_territory:
-    class: Drupal\timologise\Service\EuVatTerritory
-
   timologise.product_classifier:
     class: Drupal\timologise\Service\ProductClassifier
     arguments:
       - '@entity_type.manager'
 
+  # Which document an order takes. The default is journal9's rule for the
+  # minimum cutover (services: 11.2, or 2.1/2.2/2.3 by billing country). A site
+  # replaces this service with its own rule; the goods-aware one is below.
   timologise.document_type:
-    class: Drupal\timologise\Service\DocumentTypeResolver
+    class: Drupal\timologise\DocumentType\ServiceDocumentTypeRule
+  Drupal\timologise\DocumentType\DocumentTypeRuleInterface: '@timologise.document_type'
+
+  timologise.document_type.goods_aware:
+    class: Drupal\timologise\DocumentType\GoodsAwareDocumentTypeRule
     arguments:
-      - '@timologise.eu_territory'
       - '@timologise.product_classifier'
+
+  # Which series a document is issued under. A site replaces this service to
+  # answer from its own data.
+  timologise.series_resolver:
+    class: Drupal\timologise\Series\ConfiguredSeriesResolver
+  Drupal\timologise\Series\SeriesResolverInterface: '@timologise.series_resolver'
 
   timologise.payloads:
     class: Drupal\timologise\Service\OrderPayloadBuilder
     arguments:
       - '@timologise.product_classifier'
 
-  timologise.order_issuer:
-    class: Drupal\timologise\Service\OrderIssuer
+  # What the site calls: issueFor(), creditFor(), invoiceOf(), creditNoteOf().
+  timologise.order_documents:
+    class: Drupal\timologise\Service\OrderDocuments
     arguments:
       - '@entity_type.manager'
       - '@timologise.instances'
       - '@timologise.client_factory'
       - '@timologise.document_type'
+      - '@timologise.series_resolver'
       - '@timologise.payloads'
+      - '@queue'
+      - '@datetime.time'
+      - '@event_dispatcher'
       - '@logger.channel.timologise'
+  Drupal\timologise\Service\OrderDocuments: '@timologise.order_documents'
 
   timologise.order_placed_subscriber:
     class: Drupal\timologise\EventSubscriber\OrderPlacedSubscriber
     arguments:
-      - '@timologise.order_issuer'
+      - '@timologise.order_documents'
       - '@timologise.instances'
-      - '@queue'
       - '@timologise.issue_policy'
     tags:
       - { name: event_subscriber }
-
-  timologise.credit_notes:
-    class: Drupal\timologise\Service\CreditNoteIssuer
-    arguments:
-      - '@entity_type.manager'
-      - '@timologise.instances'
-      - '@timologise.client_factory'
-      - '@logger.channel.timologise'
 
   timologise.tax_rates:
     class: Drupal\timologise\Service\TaxRateRepository
@@ -73,11 +78,3 @@ services:
     class: Drupal\timologise\Service\IssuePolicy
     arguments:
       - '@entity_type.manager'
-
-  timologise.payment_issuer:
-    class: Drupal\timologise\Service\PaymentIssuer
-    arguments:
-      - '@timologise.order_issuer'
-      - '@timologise.instances'
-      - '@timologise.issue_policy'
-      - '@queue'
