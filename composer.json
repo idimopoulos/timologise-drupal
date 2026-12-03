@@ -14,7 +14,8 @@
         "mglaman/phpstan-drupal": "^1.2 || ^2",
         "phpstan/phpstan": "^1.11 || ^2",
         "phpstan/phpstan-deprecation-rules": "^1.2 || ^2",
-        "phpstan/phpstan-phpunit": "^1.4 || ^2"
+        "phpstan/phpstan-phpunit": "^1.4 || ^2",
+        "timologise/php-client": "dev-COSMOS-1826-fake-api"
     },
     "minimum-stability": "dev",
     "prefer-stable": true,
@@ -28,5 +29,12 @@
         "lint": "phpcs",
         "fix": "phpcbf",
         "analyse": "phpstan analyse"
-    }
+    },
+    "repositories": [
+        {
+            "name": "timologise-php",
+            "type": "vcs",
+            "url": "https://github.com/idimopoulos/timologise-php"
+        }
+    ]
 }

@@ -28,11 +28,16 @@ No instance, no provisioning, nothing to raise. `timologise_mock_server`
 answers the API from within Drupal on the site's own routes, so the client gets
 a real HTTP round trip against something that behaves as the API does.
 
-**The mock is a promise about the API, and nothing enforces it.** Both sides are
-ours, so when timologise.online's API changes — a new field, a different error
-code, a changed status — `timologise_mock_server` has to change with it in the
-same breath. Nothing here will fail if it does not; the tests will keep passing
-against a mock that has quietly stopped being true.
+**The mock is the library's fake, held to the API's spec.** Its routes hand
+every request to `TimologiseOnline\Testing\FakeApi` from timologise/php-client
+(a dev dependency), whose own contract test checks every answer the fake gives
+against timologise.online's `openapi.json`. When the API changes, the fake
+changes in the library, and these tests meet the change on the next
+`composer update`. The fake validates as the instance does, so a payload the
+real API would refuse is refused here too. Tests drive it through the
+`timologise_mock_server.server` service (`start()`, `failNextCall()`,
+`drafts()`, and `api()` for every scenario the fake has); a browser test can
+use `/timologise-mock/_fake/...` (see the library's README).
 
 ## Configuring it
 

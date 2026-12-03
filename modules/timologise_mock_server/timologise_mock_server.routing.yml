@@ -1,67 +1,216 @@
-# The real API's surface, endpoint by endpoint. Spelled out rather than caught
-# by one wildcard so that this file says what the mock actually answers — and
-# because a route parameter does not match a slash, which a catch-all needs.
+# The real API's surface, endpoint by endpoint: a route parameter does not
+# match a slash, which a catch-all needs. Every route lands on one controller
+# method that hands the request to timologise/php-client's shared fake, so the
+# answers are the library's, held to the API's spec. The route names of the
+# old mock are kept.
 #
 # Access is deliberately open on all of them: this stands in for a third-party
 # server, which has no notion of a Drupal session, and the bearer token decides
-# as it does on the real API. This module is for testing and must never be
-# installed on a production site.
+# as it does on the real API. No caching: every answer depends on state. This
+# module is for testing and must never be installed on a production site.
+
 timologise_mock_server.series:
   path: '/timologise-mock/api/v1/series'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::series'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.series_one:
+  path: '/timologise-mock/api/v1/series/{id}'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.series_archive:
+  path: '/timologise-mock/api/v1/series/{id}/archive'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.series_restore:
+  path: '/timologise-mock/api/v1/series/{id}/restore'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.customers:
   path: '/timologise-mock/api/v1/customers'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::customers'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.customers_lookup:
+  path: '/timologise-mock/api/v1/customers/lookup'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.licence:
+  path: '/timologise-mock/api/v1/licence'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.document_rules:
+  path: '/timologise-mock/api/v1/document-rules'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.invoices:
   path: '/timologise-mock/api/v1/invoices'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::invoices'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.invoice:
   path: '/timologise-mock/api/v1/invoices/{id}'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::show'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
     id: \d+
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.issue:
   path: '/timologise-mock/api/v1/invoices/{id}/issue'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::issue'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
     id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.retransmit:
+  path: '/timologise-mock/api/v1/invoices/{id}/retransmit'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.collect:
+  path: '/timologise-mock/api/v1/invoices/{id}/collect'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.credit:
+  path: '/timologise-mock/api/v1/invoices/{id}/credit'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.cancel:
+  path: '/timologise-mock/api/v1/invoices/{id}/cancel'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.send:
   path: '/timologise-mock/api/v1/invoices/{id}/send'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::send'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
     id: \d+
+  options:
+    no_cache: TRUE
 
 timologise_mock_server.link:
   path: '/timologise-mock/api/v1/invoices/{id}/link'
   defaults:
-    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::link'
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::answer'
   requirements:
     # Token-checked rather than session-checked; see the note above.
     _access: 'TRUE'
     id: \d+
+  options:
+    no_cache: TRUE
+
+# The fake's controls -- not part of the real API (see the library's README):
+# reset, scenario, fail-next, clear, licence, registry, state, calls.
+
+timologise_mock_server.control:
+  path: '/timologise-mock/_fake/{action}'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::control'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    action: '[a-z-]+'
+  options:
+    no_cache: TRUE
+
+timologise_mock_server.control_release:
+  path: '/timologise-mock/_fake/release/{id}'
+  defaults:
+    _controller: '\Drupal\timologise_mock_server\Controller\MockApiController::control'
+  requirements:
+    # Token-checked rather than session-checked; see the note above.
+    _access: 'TRUE'
+    id: \d+
+  options:
+    no_cache: TRUE
