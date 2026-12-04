@@ -7,7 +7,7 @@
     "require": {
         "php": ">=8.3",
         "drupal/key": "^1.19",
-        "timologise/php-client": "dev-TIM-121-client",
+        "timologise/php-client": "dev-main",
         "guzzlehttp/psr7": "^2.4"
     },
     "require-dev": {
