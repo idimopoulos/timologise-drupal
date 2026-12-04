@@ -11,12 +11,14 @@ use Drupal\commerce_product\Entity\ProductVariation;
 use Drupal\commerce_product\Entity\ProductVariationType;
 use Drupal\Tests\commerce_order\Kernel\OrderKernelTestBase;
 use Drupal\profile\Entity\Profile;
-use Drupal\timologise\Service\DocumentType;
+use Drupal\timologise\DocumentType\DocumentTypeRuleInterface;
+use TimologiseOnline\Document\DocumentType;
 
 /**
- * Reading the resolution off a real order.
+ * Reading the goods-aware resolution off a real order.
  *
- * The rule itself is covered exhaustively as a table in the unit test. This
+ * The rule itself is the library's (DocumentTypeResolver), tested there as a
+ * table. This
  * asks the other half: that the three facts are pulled off a Commerce order
  * correctly — the ΑΦΜ from the billing profile's tax_number, the country from
  * its address rather than the shipping one, and goods from the variation type.
@@ -123,7 +125,7 @@ class DocumentTypeFromOrderTest extends OrderKernelTestBase {
    * The resolver, as the container builds it.
    */
   protected function resolve(Order $order): string {
-    return $this->container->get('timologise.document_type')->forOrder($order);
+    return $this->container->get('timologise.document_type.goods_aware')->typeFor($order);
   }
 
   /**
@@ -271,6 +273,27 @@ class DocumentTypeFromOrderTest extends OrderKernelTestBase {
     $order->save();
 
     $this->assertSame(DocumentType::RETAIL_RECEIPT, $this->resolve($order));
+  }
+
+  /**
+   * The order data key overrides the ΑΦΜ either way.
+   */
+  public function testInvoiceRequestedOnTheOrder(): void {
+    $this->variationType('physical', 'goods');
+    $this->variationType('download', 'services');
+
+    $abroad = $this->order(NULL, 'US', ['physical']);
+    $this->assertSame(DocumentType::RETAIL_RECEIPT, $this->resolve($abroad), 'Unset: the ΑΦΜ decides.');
+    $abroad->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, TRUE);
+    $this->assertSame(DocumentType::SALES_THIRD_COUNTRY, $this->resolve($abroad));
+
+    $services = $this->order(NULL, 'CH', ['download']);
+    $services->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, TRUE);
+    $this->assertSame(DocumentType::SERVICE_THIRD_COUNTRY, $this->resolve($services));
+
+    $business = $this->order('094123456', 'GR', ['physical']);
+    $business->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, FALSE);
+    $this->assertSame(DocumentType::RETAIL_RECEIPT, $this->resolve($business));
   }
 
 }

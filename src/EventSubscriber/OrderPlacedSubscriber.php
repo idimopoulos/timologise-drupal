@@ -5,29 +5,26 @@ declare(strict_types=1);
 namespace Drupal\timologise\EventSubscriber;
 
 use Drupal\commerce_order\Entity\OrderInterface;
-use Drupal\Core\Queue\QueueFactory;
 use Drupal\state_machine\Event\WorkflowTransitionEvent;
 use Drupal\timologise\Service\InstanceRepository;
 use Drupal\timologise\Service\IssuePolicy;
-use Drupal\timologise\Service\OrderIssuer;
+use Drupal\timologise\Service\OrderDocuments;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
- * Queues a document when an order reaches the configured transition.
+ * Queues a document at checkout completion, when the module issues by itself.
  *
- * Greek law requires the document at the time of supply, which for a shop is
- * checkout completion — so 'place' is the default, and the settings form says
- * as much rather than presenting it as a preference.
- *
- * Nothing is issued in this request. The record is created and an item queued;
- * the worker does the talking.
+ * Only for a business set to issue automatically; a site that decides the
+ * moment itself (journal9) turns that off and calls issueFor(). Greek law
+ * wants the document at the time of the transaction, which for bank transfer
+ * is checkout completion; a gateway set to wait for the payment is issued by
+ * the payment hook instead.
  */
 class OrderPlacedSubscriber implements EventSubscriberInterface {
 
   public function __construct(
-    protected OrderIssuer $issuer,
+    protected OrderDocuments $documents,
     protected InstanceRepository $instances,
-    protected QueueFactory $queueFactory,
     protected IssuePolicy $policy,
   ) {}
 
@@ -40,15 +37,11 @@ class OrderPlacedSubscriber implements EventSubscriberInterface {
   public static function getSubscribedEvents(): array {
     return [
       'commerce_order.place.post_transition' => ['onTransition'],
-      'commerce_order.[order_type].place.post_transition' => ['onTransition'],
     ];
   }
 
   /**
    * Queues the order's document.
-   *
-   * @param \Drupal\state_machine\Event\WorkflowTransitionEvent $event
-   *   The transition.
    */
   public function onTransition(WorkflowTransitionEvent $event): void {
     $order = $event->getEntity();
@@ -60,26 +53,15 @@ class OrderPlacedSubscriber implements EventSubscriberInterface {
     $store = $order->getStore();
     $instance = $store === NULL ? NULL : $this->instances->forStore($store);
 
-    if ($instance === NULL) {
+    if ($instance === NULL || !$instance->issuesAutomatically()) {
       return;
     }
 
-    // Bank transfer and cash on delivery leave a real order the moment
-    // checkout completes. A card order does not exist until the money clears,
-    // and is issued by the payment hook instead.
     if ($this->policy->forOrder($order, $instance->getIssueOn()) !== IssuePolicy::ON_PLACE) {
       return;
     }
 
-    $record = $this->issuer->recordFor($order);
-
-    if ($record === NULL) {
-      return;
-    }
-
-    $this->queueFactory->get('timologise_issue')->createItem([
-      'record_id' => $record->id(),
-    ]);
+    $this->documents->issueFor($order);
   }
 
 }

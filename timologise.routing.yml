@@ -5,3 +5,17 @@ entity.timologise_invoice.collection:
     _title: 'myDATA documents'
   requirements:
     _permission: 'administer timologise'
+
+# Starts a stopped document again, once a person has fixed what stopped it.
+timologise.document_retry:
+  path: '/admin/commerce/timologise/documents/{timologise_invoice}/retry'
+  defaults:
+    _controller: '\Drupal\timologise\Controller\DocumentController::retry'
+    _title: 'Retry'
+  requirements:
+    _permission: 'administer timologise'
+    _csrf_token: 'TRUE'
+  options:
+    parameters:
+      timologise_invoice:
+        type: entity:timologise_invoice

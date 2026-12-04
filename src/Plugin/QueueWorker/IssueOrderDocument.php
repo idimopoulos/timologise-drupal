@@ -7,19 +7,18 @@ namespace Drupal\timologise\Plugin\QueueWorker;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Queue\QueueWorkerBase;
-use Drupal\Core\Queue\SuspendQueueException;
 use Drupal\timologise\Entity\TimologiseInvoice;
-use Drupal\timologise\Exception\TimologiseException;
-use Drupal\timologise\Service\OrderIssuer;
+use Drupal\timologise\Service\OrderDocuments;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * Issues a document for an order, off the request.
+ * Takes one document one run further, off the request.
  *
  * Queued because AADE is somebody else's server, occasionally slow and
- * occasionally down. A customer who has paid must not be watching a spinner
- * while we find that out, and an order must never fail to complete because a
- * tax authority was unreachable.
+ * occasionally down: an order must never fail to complete because a tax
+ * authority was unreachable. The run itself is OrderDocuments::process(),
+ * which records the answer and schedules the next run on the record; cron
+ * queues it again when it is due.
  *
  * @QueueWorker(
  *   id = "timologise_issue",
@@ -38,8 +37,8 @@ class IssueOrderDocument extends QueueWorkerBase implements ContainerFactoryPlug
    *   The plugin id.
    * @param mixed $plugin_definition
    *   The plugin definition.
-   * @param \Drupal\timologise\Service\OrderIssuer $issuer
-   *   Issues the document.
+   * @param \Drupal\timologise\Service\OrderDocuments $documents
+   *   Runs the protocol.
    * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager
    *   Loads the record.
    */
@@ -47,7 +46,7 @@ class IssueOrderDocument extends QueueWorkerBase implements ContainerFactoryPlug
     array $configuration,
     $plugin_id,
     $plugin_definition,
-    protected OrderIssuer $issuer,
+    protected OrderDocuments $documents,
     protected EntityTypeManagerInterface $entityTypeManager,
   ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
@@ -61,7 +60,7 @@ class IssueOrderDocument extends QueueWorkerBase implements ContainerFactoryPlug
       $configuration,
       $plugin_id,
       $plugin_definition,
-      $container->get('timologise.order_issuer'),
+      $container->get('timologise.order_documents'),
       $container->get('entity_type.manager'),
     );
   }
@@ -74,21 +73,16 @@ class IssueOrderDocument extends QueueWorkerBase implements ContainerFactoryPlug
       ->load($data['record_id'] ?? 0);
 
     if (!$record instanceof TimologiseInvoice) {
-      // The record was deleted between queueing and processing. Nothing to do,
-      // and re-queueing would loop.
+      // Deleted between queueing and processing. Nothing to do, and raising
+      // would loop.
       return;
     }
 
-    try {
-      $this->issuer->advance($record);
-    }
-    catch (TimologiseException $e) {
-      // Retryable: the instance is unreachable, or the document is still
-      // transmitting. Suspending leaves the item on the queue and stops the
-      // rest of the run, because everything behind it is going to the same
-      // unreachable place.
-      throw new SuspendQueueException($e->getMessage(), 0, $e);
-    }
+    // Never thrown back at the queue: the answer, whatever it is, is on the
+    // record with its next attempt, and cron queues it again when that is due.
+    // A released item would run beside the one cron queues.
+    $record->set('queued', FALSE);
+    $this->documents->process($record);
   }
 
 }
