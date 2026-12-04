@@ -220,9 +220,14 @@ consumes it, and the settings form is built from it.
 - **Nothing has been transmitted to AADE.** Every path here is tested against a
   mock that answers as the API does. The API itself has never sent a document to
   a tax authority, which no amount of work in this repository settles.
-- **The mock is an unenforced promise.** Both sides are ours, so an API change
-  has to be mirrored into `timologise_mock_server` deliberately. Nothing fails
-  if it is not.
+- **The mock is the library's fake (COSMOS-1826).** `timologise_mock_server`
+  delegates to timologise/php-client's `FakeApi`, which is held to the API's
+  spec, so it no longer drifts on its own.
+- **0% lines carry no exemption reason.** `OrderPayloadBuilder` maps an
+  untaxed line to category 7 and sends no `vat_exemption_category`; the
+  instance refuses such a document (`not_issuable`). The kernel tests mock the
+  client, so nothing here catches it. Which reason applies per document type
+  is the VAT table of COSMOS-1828.
 
 ## Open questions
 
