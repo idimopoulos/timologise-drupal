@@ -22,6 +22,10 @@ use TimologiseOnline\Document\DocumentTypeResolver;
  *   customer's ΑΦΜ to disagree);
  * - the billing country, never the shipping one (VAT follows who is billed);
  * - whether any line is goods, from the variation type or its override.
+ *
+ * Whether the buyer asked for an invoice is a fourth, optional fact: the order
+ * data key DocumentTypeRuleInterface::INVOICE_REQUESTED, when the site sets
+ * it (see invoiceRequested()). Unset, the ΑΦΜ decides.
  */
 class GoodsAwareDocumentTypeRule implements DocumentTypeRuleInterface {
 
@@ -37,7 +41,20 @@ class GoodsAwareDocumentTypeRule implements DocumentTypeRuleInterface {
       $this->vatNumberOf($profile),
       $this->countryOf($profile),
       $this->classifier->orderContainsGoods($order),
+      $this->invoiceRequested($order),
     );
+  }
+
+  /**
+   * Whether the buyer asked for an invoice, or NULL when the site never said.
+   *
+   * Reads the order data key DocumentTypeRuleInterface::INVOICE_REQUESTED. A
+   * site that keeps the answer elsewhere overrides this.
+   */
+  protected function invoiceRequested(OrderInterface $order): ?bool {
+    $value = $order->getData(self::INVOICE_REQUESTED);
+
+    return is_bool($value) ? $value : NULL;
   }
 
   /**

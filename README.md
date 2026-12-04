@@ -85,8 +85,10 @@ attention first, with a Retry for any that stopped.
 // the payment method (gateway) now; nothing is sent in this request.
 issueFor(OrderInterface $order, ?string $seriesGroup = NULL, ?string $gatewayId = NULL): ?TimologiseInvoice
 
-// Queue the credit note cancelling the whole document (POST /invoices/{id}/credit).
-// NULL while nothing is issued.
+// Queue the credit note cancelling the whole document (POST /invoices/{id}/credit):
+// 5.1 against an invoice, 11.4 against a receipt, numbered from the series the
+// series resolver gives for that type (original's group and gateway), or the
+// business's first one when none is mapped. NULL while nothing is issued.
 creditFor(OrderInterface $order): ?TimologiseInvoice
 
 invoiceOf(OrderInterface $order): ?TimologiseInvoice     // the order's document, any state
@@ -104,6 +106,12 @@ The module never allocates a fiscal number: it exists once timologise.online
 has issued the document. Whatever shows or mails it subscribes to
 `DocumentEvent::ISSUED` (`timologise.document_issued`);
 `DocumentEvent::NEEDS_ATTENTION` fires when a person has to act.
+
+Whether the buyer asked for an invoice: a site that asks at checkout sets
+`$order->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, TRUE|FALSE)`;
+both rules read it before the ΑΦΜ. An invoice requested without a ΑΦΜ outside
+Greece and the EU is a 1.3/2.3 naming the buyer by name and country (TIM-122);
+in Greece or the EU the instance refuses it, so require the ΑΦΜ at checkout.
 
 Swappable services: `timologise.document_type`
 (`DocumentTypeRuleInterface`; default `ServiceDocumentTypeRule`, journal9's

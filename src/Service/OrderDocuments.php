@@ -148,7 +148,10 @@ class OrderDocuments {
    *
    * The whole document, through POST /invoices/{id}/credit: the instance
    * drafts it from the original, lines and classification included, and it is
-   * issued like any other. 5.1 against an invoice, 11.4 against a receipt.
+   * issued like any other. 5.1 against an invoice, 11.4 against a receipt,
+   * numbered from the series the series resolver gives for that type under the
+   * original's group and gateway, or the business's first one when none is
+   * mapped.
    *
    * @return \Drupal\timologise\Entity\TimologiseInvoice|null
    *   The credit note's record, or NULL when the order has no issued document
@@ -332,7 +335,21 @@ class OrderDocuments {
         throw new \LogicException('The document this credit note cancels is gone.');
       }
 
-      return $issuer->credit($record->toRecord(), $original->getDraftId(), (string) $record->get('external_reference')->value);
+      // The credit type (5.1, or 11.4 against a receipt) under the original's
+      // group and gateway. None mapped: NULL, and the instance numbers it from
+      // the business's first series of that type (TIM-121).
+      $seriesId = $this->series->seriesFor(
+        $instance,
+        $record->getDocumentType(),
+        (string) $record->get('series_group')->value,
+        (string) $record->get('gateway')->value,
+      );
+
+      if ($seriesId !== NULL) {
+        $record->set('series_id', $seriesId);
+      }
+
+      return $issuer->credit($record->toRecord(), $original->getDraftId(), (string) $record->get('external_reference')->value, NULL, $seriesId);
     }
 
     if ($record->getDocumentType() === '') {

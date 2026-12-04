@@ -21,6 +21,19 @@ use Drupal\commerce_order\Entity\OrderInterface;
 interface DocumentTypeRuleInterface {
 
   /**
+   * Order data key: the buyer asked for an invoice (TRUE) or a receipt (FALSE).
+   *
+   * A site that asks the buyer at checkout records the answer with
+   * `$order->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, TRUE)`.
+   * Unset, the rules fall back to whether the billing profile has a ΑΦΜ. With
+   * TRUE and no ΑΦΜ, a buyer billed outside Greece and the EU gets a 1.3/2.3
+   * that names them by name and country (TIM-122); in Greece or the EU the
+   * instance refuses an invoice without one, so the site requires it at
+   * checkout.
+   */
+  public const INVOICE_REQUESTED = 'timologise_invoice_requested';
+
+  /**
    * The document type an order takes, e.g. "2.1".
    *
    * @throws \InvalidArgumentException

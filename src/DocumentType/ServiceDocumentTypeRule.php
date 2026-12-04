@@ -21,8 +21,10 @@ use TimologiseOnline\Document\EuVatTerritory;
  *
  * journal9's rule before the cutover (AadeApiHelper::computeInvoiceType), the
  * one the minimum cutover keeps. What "asked for an invoice" means is the
- * site's: here, a ΑΦΜ on the billing profile's tax_number. journal9 reads its
- * own field instead, by overriding wantsInvoice() or replacing the service.
+ * site's: the order data key DocumentTypeRuleInterface::INVOICE_REQUESTED when
+ * the site sets it, else a ΑΦΜ on the billing profile's tax_number. journal9
+ * reads its own field instead, by overriding wantsInvoice() or replacing the
+ * service.
  */
 class ServiceDocumentTypeRule implements DocumentTypeRuleInterface {
 
@@ -51,6 +53,12 @@ class ServiceDocumentTypeRule implements DocumentTypeRuleInterface {
    * Whether the buyer asked for an invoice rather than a receipt.
    */
   protected function wantsInvoice(OrderInterface $order, ?ProfileInterface $profile): bool {
+    $requested = $order->getData(self::INVOICE_REQUESTED);
+
+    if (is_bool($requested)) {
+      return $requested;
+    }
+
     if ($profile === NULL || !$profile->hasField('tax_number')) {
       return FALSE;
     }

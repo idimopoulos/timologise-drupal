@@ -395,4 +395,50 @@ class OrderDocumentsTest extends TimologiseKernelTestBase {
     $this->assertSame('category1_1', $line['income_classification_category']);
   }
 
+  /**
+   * A credit note's series comes from the series resolver, by its own type.
+   *
+   * 11.4 against a receipt, under the original's group and gateway; with
+   * nothing mapped for the credit type the instance's first series of it.
+   */
+  public function testCreditSeriesByGroupOrTheInstanceDefault(): void {
+    $this->fake->reset([
+      ['id' => 1, 'code' => 'APY', 'invoice_type' => '11.2'],
+      ['id' => 2, 'code' => 'PLA', 'invoice_type' => '11.4'],
+      ['id' => 3, 'code' => 'JPL', 'invoice_type' => '11.4'],
+    ]);
+    $this->instance->set('series', [
+      ['type' => '11.2', 'series_id' => 1],
+      ['type' => '11.4', 'series_id' => 3, 'group' => 'journal-a'],
+    ])->save();
+
+    $journal = $this->order();
+    $plain = $this->order();
+    $this->step($this->documents()->issueFor($journal, 'journal-a'));
+    $this->step($this->documents()->issueFor($plain));
+
+    $journalCredit = $this->documents()->creditFor($journal);
+    $plainCredit = $this->documents()->creditFor($plain);
+    $this->step($journalCredit);
+    $this->step($plainCredit);
+
+    $journalCredit = $this->reload($journalCredit);
+    $this->assertSame('11.4', $journalCredit->getDocumentType());
+    $this->assertSame('JPL-1', $journalCredit->getNumber(), (string) $journalCredit->getFailure());
+    $this->assertSame(3, (int) $journalCredit->get('series_id')->value);
+
+    $plainCredit = $this->reload($plainCredit);
+    $this->assertSame('PLA-1', $plainCredit->getNumber(), 'None mapped: the instance\'s first 11.4 series.');
+    $this->assertTrue($plainCredit->get('series_id')->isEmpty());
+    $sent = [];
+
+    foreach ($this->fake->calls() as $call) {
+      if (str_ends_with($call['path'], '/credit')) {
+        $sent[] = is_array($call['body']) ? ($call['body']['series_id'] ?? NULL) : NULL;
+      }
+    }
+
+    $this->assertSame([3, NULL], $sent, 'The mapped series is sent; none when nothing is mapped.');
+  }
+
 }

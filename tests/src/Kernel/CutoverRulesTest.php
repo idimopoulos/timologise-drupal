@@ -255,4 +255,34 @@ class CutoverRulesTest extends TimologiseKernelTestBase {
     $factory->forInstance($this->instance);
   }
 
+  /**
+   * A site that asks the buyer says so on the order (TIM-122).
+   *
+   * An invoice to a buyer outside Greece and the EU without a VAT number is a
+   * 2.3 naming them by name and country, and its credit note a 5.1. A receipt
+   * asked for is a receipt even with a ΑΦΜ on the profile.
+   */
+  public function testInvoiceRequestedOnTheOrder(): void {
+    $abroad = $this->order(NULL, 'US', 'bank_transfer');
+    $abroad->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, TRUE)->save();
+    $record = $this->documents()->issueFor($abroad);
+    $this->assertSame('2.3', $record?->getDocumentType());
+    $this->step($record);
+    $record = $this->reload($record);
+    $this->assertTrue($record->isIssued(), (string) $record->getFailure());
+
+    $customers = array_column($this->fake->customers(), 'vat_number', 'country');
+    $this->assertArrayHasKey('US', $customers);
+    $this->assertNull($customers['US'], 'Named by name and country alone.');
+
+    $credit = $this->documents()->creditFor($abroad);
+    $this->assertSame('5.1', $credit?->getDocumentType());
+    $this->step($credit);
+    $this->assertTrue($this->reload($credit)->isIssued(), (string) $this->reload($credit)->getFailure());
+
+    $receipt = $this->order('EL094014201', 'GR');
+    $receipt->setData(DocumentTypeRuleInterface::INVOICE_REQUESTED, FALSE)->save();
+    $this->assertSame('11.2', $this->documents()->issueFor($receipt)?->getDocumentType());
+  }
+
 }
