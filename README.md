@@ -133,3 +133,7 @@ in all, or as long as the instance asked (Retry-After). A refusal on the
 business's side (no licence, provider not authorised, issuer profile
 incomplete) stops after the library's limit of three in a row: Failed, needs
 attention. See PLAN.md.
+
+## License
+
+GPL-2.0-or-later. See [LICENSE.txt](LICENSE.txt).
