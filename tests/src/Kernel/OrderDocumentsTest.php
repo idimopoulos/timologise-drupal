@@ -133,6 +133,52 @@ class OrderDocumentsTest extends TimologiseKernelTestBase {
   }
 
   /**
+   * A placeholder VAT number never invoices one buyer in another's name.
+   *
+   * The instance answers a known VAT number with the customer it has. For a
+   * placeholder (000000000) that customer may be another buyer (TIM-264):
+   * stopped for a person before any draft, so no number is spent.
+   */
+  public function testPlaceholderVatNumberAnsweredWithAnotherBuyerStops(): void {
+    $first = $this->documents()->issueFor($this->order('000000000', 'SA'));
+    $this->assertTrue($this->step($first)?->isIssued());
+
+    // The same buyer again is that customer: issued.
+    $again = $this->documents()->issueFor($this->order('000000000', 'SA'));
+    $this->assertTrue($this->step($again)?->isIssued());
+
+    $order = $this->order('000000000', 'SA');
+    $profile = $order->getBillingProfile();
+    $address = $profile->get('address')->first()->getValue();
+    $profile->set('address', ['organization' => 'King Abdulaziz University'] + $address)->save();
+    $other = $this->documents()->issueFor($order);
+    $drafts = count($this->fake->documents());
+
+    $this->assertFalse((bool) $this->step($other)?->isIssued());
+    $other = $this->reload($other);
+    $this->assertTrue($other->needsAttention());
+    $this->assertSame(TimologiseInvoice::FAILED, $other->getState());
+    $this->assertNull($other->getDraftId());
+    $this->assertStringContainsString('placeholder', (string) $other->getFailure());
+    $this->assertCount($drafts, $this->fake->documents());
+    $this->assertContains('timologise.document_needs_attention:' . $other->id(), $this->events);
+  }
+
+  /**
+   * A real VAT number keeps today's behaviour: the instance's customer is used.
+   */
+  public function testRealVatNumberUsesTheInstancesCustomer(): void {
+    $this->assertTrue($this->step($this->documents()->issueFor($this->order('12-3456789', 'US')))?->isIssued());
+
+    $order = $this->order('12-3456789', 'US');
+    $profile = $order->getBillingProfile();
+    $address = $profile->get('address')->first()->getValue();
+    $profile->set('address', ['organization' => 'Renamed Inc.'] + $address)->save();
+
+    $this->assertTrue($this->step($this->documents()->issueFor($order))?->isIssued());
+  }
+
+  /**
    * Held: collected until the provider transmits it, never issued again.
    */
   public function testHeldIsCollectedNeverResent(): void {

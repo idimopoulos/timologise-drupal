@@ -21,6 +21,7 @@ use TimologiseOnline\Client\TimologiseException;
 use TimologiseOnline\Document\DocumentType;
 use TimologiseOnline\Issue\DocumentIssuer;
 use TimologiseOnline\Issue\Outcome;
+use TimologiseOnline\Model\Customer;
 
 /**
  * An order's fiscal documents: what the site calls.
@@ -374,11 +375,49 @@ class OrderDocuments {
       $payload = $this->payloads->build($order, $instance, $record, $seriesId);
 
       if (DocumentType::hasCounterparty($type)) {
-        $payload['customer_id'] = $client->upsertCustomer($this->payloads->customer($order))->id;
+        $buyer = $this->payloads->customer($order);
+        $customer = $client->upsertCustomer($buyer);
+        $this->assertSameBuyer($buyer, $customer);
+        $payload['customer_id'] = $customer->id;
       }
 
       return $payload;
     });
+  }
+
+  /**
+   * Refuses a placeholder VAT number answered with somebody else's customer.
+   *
+   * The instance finds an existing customer by VAT number and keeps it as it
+   * is. A placeholder (000000000, N/A: a buyer whose country issues no number)
+   * is shared by unrelated buyers, so the second one would be invoiced in the
+   * first one's name (TIM-264). Stopped before the draft: no number is spent,
+   * and a person decides.
+   *
+   * @param array<string, mixed> $buyer
+   *   The customer payload sent.
+   * @param \TimologiseOnline\Model\Customer $customer
+   *   The customer the instance answered with.
+   *
+   * @throws \TimologiseOnline\Client\TimologiseException
+   */
+  protected function assertSameBuyer(array $buyer, Customer $customer): void {
+    $vat = (string) ($buyer['vat_number'] ?? '');
+
+    if ($vat === '' || preg_match('/[1-9]/', $vat) === 1) {
+      return;
+    }
+
+    $normalise = static fn (string $name): string => mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
+
+    if ($normalise($customer->name) === $normalise((string) ($buyer['name'] ?? ''))) {
+      return;
+    }
+
+    throw new TimologiseException(
+      sprintf('The VAT number "%s" is a placeholder and timologise.online answered with another customer (#%d, %s). Issue this invoice by hand, or with a number unique to this buyer.', $vat, $customer->id, $customer->name),
+      ErrorCode::ValidationFailed->value,
+    );
   }
 
   /**
