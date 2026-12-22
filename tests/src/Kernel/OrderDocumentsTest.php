@@ -133,18 +133,17 @@ class OrderDocumentsTest extends TimologiseKernelTestBase {
   }
 
   /**
-   * A placeholder VAT number never invoices one buyer in another's name.
+   * A placeholder VAT number is sent as none, with a reference (TIM-264).
    *
-   * The instance answers a known VAT number with the customer it has. For a
-   * placeholder (000000000) that customer may be another buyer (TIM-264):
-   * stopped for a person before any draft, so no number is spent.
+   * 000000000 is shared by every institution whose country issues no number;
+   * as a number it would make them one customer at the instance. Sent without
+   * it and with a reference from the name and country, the same institution
+   * is found again and another one is not.
    */
-  public function testPlaceholderVatNumberAnsweredWithAnotherBuyerStops(): void {
+  public function testPlaceholderVatNumberIsSentAsReference(): void {
     $first = $this->documents()->issueFor($this->order('000000000', 'SA'));
     $this->assertTrue($this->step($first)?->isIssued());
-
-    // The same buyer again is that customer: issued.
-    $again = $this->documents()->issueFor($this->order('000000000', 'SA'));
+    $again = $this->documents()->issueFor($this->order('N/A', 'SA'));
     $this->assertTrue($this->step($again)?->isIssued());
 
     $order = $this->order('000000000', 'SA');
@@ -152,16 +151,22 @@ class OrderDocumentsTest extends TimologiseKernelTestBase {
     $address = $profile->get('address')->first()->getValue();
     $profile->set('address', ['organization' => 'King Abdulaziz University'] + $address)->save();
     $other = $this->documents()->issueFor($order);
-    $drafts = count($this->fake->documents());
+    $this->assertTrue($this->step($other)?->isIssued());
 
-    $this->assertFalse((bool) $this->step($other)?->isIssued());
-    $other = $this->reload($other);
-    $this->assertTrue($other->needsAttention());
-    $this->assertSame(TimologiseInvoice::FAILED, $other->getState());
-    $this->assertNull($other->getDraftId());
-    $this->assertStringContainsString('placeholder', (string) $other->getFailure());
-    $this->assertCount($drafts, $this->fake->documents());
-    $this->assertContains('timologise.document_needs_attention:' . $other->id(), $this->events);
+    $first = $this->remote($this->reload($first));
+    $this->assertSame('2.3', $first['invoice_type']);
+    $this->assertSame($first['customer_id'], $this->remote($this->reload($again))['customer_id']);
+    $this->assertNotSame($first['customer_id'], $this->remote($this->reload($other))['customer_id']);
+
+    // Two customers, neither with a number, each with its own reference.
+    $customers = array_values($this->fake->customers());
+    $this->assertCount(2, $customers);
+    foreach ($customers as $customer) {
+      $this->assertNull($customer['vat_number']);
+      $this->assertStringStartsWith('drupal:', (string) $customer['reference']);
+    }
+    $this->assertNotSame($customers[0]['reference'], $customers[1]['reference']);
+    $this->assertSame(['Πανεπιστήμιο Αιγαίου', 'King Abdulaziz University'], array_column($customers, 'name'));
   }
 
   /**

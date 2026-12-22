@@ -21,7 +21,6 @@ use TimologiseOnline\Client\TimologiseException;
 use TimologiseOnline\Document\DocumentType;
 use TimologiseOnline\Issue\DocumentIssuer;
 use TimologiseOnline\Issue\Outcome;
-use TimologiseOnline\Model\Customer;
 
 /**
  * An order's fiscal documents: what the site calls.
@@ -375,10 +374,8 @@ class OrderDocuments {
       $payload = $this->payloads->build($order, $instance, $record, $seriesId);
 
       if (DocumentType::hasCounterparty($type)) {
-        $buyer = $this->payloads->customer($order);
-        $customer = $client->upsertCustomer($buyer);
-        $this->assertSameBuyer($buyer, $customer);
-        $payload['customer_id'] = $customer->id;
+        $buyer = $this->withoutPlaceholder($this->payloads->customer($order), $instance);
+        $payload['customer_id'] = $client->upsertCustomer($buyer)->id;
       }
 
       return $payload;
@@ -386,38 +383,35 @@ class OrderDocuments {
   }
 
   /**
-   * Refuses a placeholder VAT number answered with somebody else's customer.
+   * Sends a buyer whose VAT number is a placeholder without one (TIM-264).
    *
-   * The instance finds an existing customer by VAT number and keeps it as it
-   * is. A placeholder (000000000, N/A: a buyer whose country issues no number)
-   * is shared by unrelated buyers, so the second one would be invoiced in the
-   * first one's name (TIM-264). Stopped before the draft: no number is spent,
-   * and a person decides.
+   * 000000000 or N/A (no digit 1-9) is what an institution whose country
+   * issues no number is saved with. As a number it would make every such buyer
+   * the same customer at the instance; instead the buyer goes without one and
+   * with a reference of the site's, made from its name and country, so the
+   * same institution is found again and another is not. The instance puts
+   * 000000000 on the document itself (TIM-265).
    *
    * @param array<string, mixed> $buyer
-   *   The customer payload sent.
-   * @param \TimologiseOnline\Model\Customer $customer
-   *   The customer the instance answered with.
+   *   The customer payload, after any site's changes to it.
+   * @param \Drupal\timologise\Entity\TimologiseInstance $instance
+   *   The instance whose reference prefix names the site.
    *
-   * @throws \TimologiseOnline\Client\TimologiseException
+   * @return array<string, mixed>
+   *   The payload to send.
    */
-  protected function assertSameBuyer(array $buyer, Customer $customer): void {
-    $vat = (string) ($buyer['vat_number'] ?? '');
+  protected function withoutPlaceholder(array $buyer, TimologiseInstance $instance): array {
+    $vat = trim((string) ($buyer['vat_number'] ?? ''));
 
     if ($vat === '' || preg_match('/[1-9]/', $vat) === 1) {
-      return;
+      return $buyer;
     }
 
-    $normalise = static fn (string $name): string => mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $name)));
+    unset($buyer['vat_number']);
+    $name = mb_strtolower(trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', (string) ($buyer['name'] ?? ''))));
+    $buyer['reference'] = $instance->references()->of('buyer', substr(hash('sha256', ($buyer['country'] ?? '') . '|' . $name), 0, 20));
 
-    if ($normalise($customer->name) === $normalise((string) ($buyer['name'] ?? ''))) {
-      return;
-    }
-
-    throw new TimologiseException(
-      sprintf('The VAT number "%s" is a placeholder and timologise.online answered with another customer (#%d, %s). Issue this invoice by hand, or with a number unique to this buyer.', $vat, $customer->id, $customer->name),
-      ErrorCode::ValidationFailed->value,
-    );
+    return $buyer;
   }
 
   /**
