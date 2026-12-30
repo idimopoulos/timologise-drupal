@@ -170,6 +170,50 @@ class OrderDocumentsTest extends TimologiseKernelTestBase {
   }
 
   /**
+   * The second address line goes into the street, in limits (COSMOS-2161).
+   *
+   * It used to be sent as the street number, which the instance caps at 32
+   * characters: a department or building name there made it refuse the
+   * whole document.
+   */
+  public function testAddressFitsTheInstancesLimits(): void {
+    $line1 = 'Faculty of Engineering and the Built Environment, University of the Witwatersrand Johannesburg';
+    $line2 = 'School of Civil and Environmental Engineering, Private Bag 3, Wits 2050';
+    $long = $this->order('000000000', 'ZA');
+    $profile = $long->getBillingProfile();
+    $address = $profile->get('address')->first()->getValue();
+    $profile->set('address', [
+      'organization' => 'Wits',
+      'address_line1' => $line1,
+      'address_line2' => $line2,
+      'postal_code' => '2050',
+      'locality' => 'Johannesburg',
+    ] + $address)->save();
+    $this->assertTrue($this->step($this->documents()->issueFor($long))?->isIssued());
+
+    $short = $this->order('000000000', 'SA');
+    $profile = $short->getBillingProfile();
+    $address = $profile->get('address')->first()->getValue();
+    $profile->set('address', [
+      'organization' => 'KAU',
+      'address_line1' => 'Abdullah Sulayman 1',
+      'address_line2' => 'Building 4',
+    ] + $address)->save();
+    $this->assertTrue($this->step($this->documents()->issueFor($short))?->isIssued());
+
+    $customers = array_column($this->fake->customers(), 'address', 'name');
+    $wits = $customers['Wits'];
+    $this->assertSame('', $wits['number']);
+    $this->assertLessThanOrEqual(150, mb_strlen($wits['street']));
+    $this->assertStringStartsWith($line1 . ', School of Civil', $wits['street']);
+    $this->assertStringEndsNotWith(' ', $wits['street']);
+    $this->assertSame('2050', $wits['postal_code']);
+    $this->assertSame('Johannesburg', $wits['city']);
+    $this->assertSame('Abdullah Sulayman 1, Building 4', $customers['KAU']['street']);
+    $this->assertSame('', $customers['KAU']['number']);
+  }
+
+  /**
    * A real VAT number keeps today's behaviour: the instance's customer is used.
    */
   public function testRealVatNumberUsesTheInstancesCustomer(): void {

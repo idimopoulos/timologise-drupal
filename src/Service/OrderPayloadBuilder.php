@@ -39,6 +39,15 @@ class OrderPayloadBuilder {
    */
   public const UNIT_PIECES = 1;
 
+  /**
+   * The instance's limits on a customer's address (StoreCustomerRequest).
+   *
+   * A value over one makes the instance refuse the whole document.
+   */
+  protected const MAX_STREET = 150;
+  protected const MAX_POSTAL_CODE = 16;
+  protected const MAX_CITY = 150;
+
   public function __construct(protected ProductClassifier $classifier) {}
 
   /**
@@ -106,14 +115,32 @@ class OrderPayloadBuilder {
       'country' => $country,
       'branch' => 0,
       'vat_number' => $this->vatNumberOf($profile, $country),
-      'address_street' => $value('address_line1') ?: NULL,
-      'address_number' => $value('address_line2') ?: NULL,
-      'address_postal_code' => $value('postal_code') ?: NULL,
-      'address_city' => $value('locality') ?: NULL,
+      // The second line is free text (building, department, premise), not
+      // the street number: it follows the first line in the street. A
+      // number, when there is one, is already part of the first line.
+      // (Sent as the number it broke on anything over 32 characters.)
+      'address_street' => $this->fit(implode(', ', array_filter([$value('address_line1'), $value('address_line2')])), static::MAX_STREET) ?: NULL,
+      'address_postal_code' => $this->fit($value('postal_code'), static::MAX_POSTAL_CODE) ?: NULL,
+      'address_city' => $this->fit($value('locality'), static::MAX_CITY) ?: NULL,
       'email' => $order->getEmail() ?: NULL,
     ];
 
     return array_filter($customer, static fn ($v): bool => $v !== NULL && $v !== '');
+  }
+
+  /**
+   * A value cut to the instance's limit, at a word where one is near.
+   */
+  protected function fit(string $text, int $max): string {
+    if (mb_strlen($text) <= $max) {
+      return $text;
+    }
+    $cut = mb_substr($text, 0, $max);
+    $space = mb_strrpos($cut, ' ');
+    if ($space !== FALSE && $space >= intdiv($max * 3, 4)) {
+      $cut = mb_substr($cut, 0, $space);
+    }
+    return rtrim($cut, " ,;-");
   }
 
   /**
